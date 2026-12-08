@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ColdLyrics configuration",
+  "type": "object",
+  "properties": {
+    "enabled": {"type":"boolean","default":true},
+    "lyrics_hud": {"type":"boolean","default":true},
+    "lyrics_3d": {"type":"boolean","default":false},
+    "music_source": {"type":"string","enum":["vanilla_and_custom"]},
+    "lookup_mode": {"type":"string","enum":["hybrid"]},
+    "animation": {"type":"string","enum":["fade","floating","scatter"]},
+    "font_scale": {"type":"number","minimum":0.7,"maximum":1.6},
+    "background_opacity": {"type":"number","minimum":0,"maximum":0.8},
+    "search_cache": {"type":"boolean"}
+  },
+  "additionalProperties": false
+}
