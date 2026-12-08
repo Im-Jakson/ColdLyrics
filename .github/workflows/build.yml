@@ -18,6 +18,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # setup-android defaults to installing the obsolete "tools" package.
+          # Install only platform-tools here; NDK/CMake are installed below.
+          packages: platform-tools
 
       - name: Install Android NDK and CMake
         run: |
