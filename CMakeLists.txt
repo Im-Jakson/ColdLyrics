@@ -16,6 +16,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(preloader)
 
 add_library(coldlyrics SHARED src/main.cpp)
-target_link_libraries(coldlyrics PRIVATE preloader)
+# main.cpp uses __android_log_print from Android's system log library.
+find_library(ANDROID_LOG_LIBRARY log REQUIRED)
+target_link_libraries(coldlyrics PRIVATE preloader ${ANDROID_LOG_LIBRARY})
 target_compile_options(coldlyrics PRIVATE -Wall -Wextra -Wpedantic -fvisibility=hidden)
 set_target_properties(coldlyrics PROPERTIES OUTPUT_NAME "coldlyrics")
