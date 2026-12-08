@@ -9,7 +9,8 @@ include(FetchContent)
 FetchContent_Declare(
   preloader
   GIT_REPOSITORY https://github.com/LiteLDev/preloader-android.git
-  GIT_TAG v0.2.2
+  # Upstream release tag is "0.2.2" (without a leading "v").
+  GIT_TAG 0.2.2
   GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(preloader)
