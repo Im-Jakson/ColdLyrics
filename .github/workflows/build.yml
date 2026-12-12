@@ -83,9 +83,25 @@ jobs:
           path: ${{ env.PACK }}
           if-no-files-found: error
 
-      # Pushing a tag like v1.1.0 publishes a public release anyone can download
+      # Every push to main refreshes a public pre-release that anyone can download
       # without logging in to GitHub (workflow artifacts require a login).
-      - name: Publish GitHub release
+      - name: Publish beta pre-release (main)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}-beta
+          target_commitish: ${{ github.sha }}
+          name: ColdLyrics ${{ steps.meta.outputs.version }} beta
+          body: |
+            Latest build from `main`. Download the `.levipack` below and import it in LeviLauncher.
+            Beta: please report problems with the Debug Mode screen and logcat output.
+          prerelease: true
+          files: ${{ env.PACK }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pushing a tag like v1.1.0 publishes a normal release.
+      - name: Publish GitHub release (tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
