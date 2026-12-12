@@ -39,7 +39,6 @@ Lyrics come from the free [LRCLIB](https://lrclib.net) service (timed LRC when a
 | Offline Mode | cache and local files only, never touches the network |
 | Auto Search | fetch lyrics automatically when a song is selected (and on start for the last song) |
 | Debug Mode | diagnostic text on screen and verbose logcat (`ColdLyrics` tag) |
-| HUD Units | 0 screen fractions (default), 1 pixels. Switch this if text is invisible or mis-sized. |
 
 ## Limits (what this mod does *not* do)
 
@@ -61,5 +60,5 @@ Host-side unit tests (parser, cache, lookup) can be run without Android; see the
 ## Troubleshooting
 
 - **No menu or buttons:** check logcat for `ColdLyrics` / the preloader: a rejected registration is logged with the reason.
-- **Text not visible or the wrong size:** Mod Menu → ColdLyrics → *HUD Units* → 1.
+- **Text not visible:** turn on *Debug Mode*; the overlay then prints the HUD size and state.
 - **Nothing happens on Find:** turn on *Debug Mode* and watch whether key events arrive; some keyboards do not deliver characters to the game.

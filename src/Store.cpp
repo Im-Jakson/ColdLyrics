@@ -135,7 +135,6 @@ Settings Store::loadSettings() {
         s.offlineMode = getOr(j, "offlineMode", s.offlineMode);
         s.autoSearch = getOr(j, "autoSearch", s.autoSearch);
         s.debugMode = getOr(j, "debugMode", s.debugMode);
-        s.hudUnits = std::clamp(getOr(j, "hudUnits", s.hudUnits), 0, 1);
     } catch (const std::exception& e) {
         logWarn("settings.json is invalid (%s); using defaults", e.what());
     }
@@ -149,7 +148,7 @@ void Store::saveSettings(const Settings& s) {
                  {"animSpeed", s.animSpeed},       {"fontScale", s.fontScale},
                  {"opacity", s.opacity},           {"cacheEnabled", s.cacheEnabled},
                  {"offlineMode", s.offlineMode},   {"autoSearch", s.autoSearch},
-                 {"debugMode", s.debugMode},       {"hudUnits", s.hudUnits}};
+                 {"debugMode", s.debugMode}};
     std::lock_guard<std::mutex> lock(mu_);
     if (!writeFileAtomic(configDir_ / "settings.json", j.dump(2))) {
         logWarn("could not write settings.json");

@@ -9,9 +9,10 @@ include(FetchContent)
 FetchContent_Declare(
   preloader
   GIT_REPOSITORY https://github.com/LiteLDev/preloader-android.git
-  # Upstream release tag is "0.2.2" (without a leading "v").
-  GIT_TAG 0.2.2
-  GIT_SHALLOW TRUE
+  # MUST match the preloader that LeviLauncher bundles (its submodule pin for
+  # v1.7.2 and v1.7.3). ModuleInfo changed layout after tag 0.2.2; building
+  # against a different commit makes registerModule() crash in the launcher.
+  GIT_TAG cc08b40a31471d3e2dedb267f5f17b28da2b0604
 )
 FetchContent_MakeAvailable(preloader)
 

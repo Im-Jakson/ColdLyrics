@@ -173,14 +173,14 @@ bool Engine::registerUi() {
         .defaultEnabled(true)
         .config("lyrics_hud", "Show Lyrics", ConfigType::Toggle, boolStr(s.lyricsHud))
         .config("show_track_info", "Show Track Info", ConfigType::Toggle, boolStr(s.showTrackInfo))
-        .config("lyrics_source", "Lyrics Source (0 Online, 1 Local, 2 Both)", ConfigType::SliderInt,
-                std::to_string(s.lyricsSource), "0", "2")
-        .config("music_source", "Music Source (0 Vanilla, 1 Custom, 2 Both)", ConfigType::SliderInt,
-                std::to_string(s.musicSource), "0", "2")
-        .config("display_mode", "Display Mode (0 HUD, 1 3D experimental)", ConfigType::SliderInt,
-                std::to_string(s.displayMode), "0", "1")
-        .config("animation_style", "Animation Style (0 Fade, 1 Float, 2 Scatter)", ConfigType::SliderInt,
-                std::to_string(s.animStyle), "0", "2")
+        .config("lyrics_source", "Lyrics Source", ConfigType::Radio, std::to_string(s.lyricsSource),
+                "Online,Local,Both")
+        .config("music_source", "Music Source", ConfigType::Radio, std::to_string(s.musicSource),
+                "Vanilla,Custom,Both")
+        .config("display_mode", "Display Mode", ConfigType::Radio, std::to_string(s.displayMode),
+                "HUD,3D (experimental)")
+        .config("animation_style", "Animation Style", ConfigType::Radio, std::to_string(s.animStyle),
+                "Fade,Float,Scatter")
         .config("animation_speed", "Animation Speed", ConfigType::SliderFloat, numStr(s.animSpeed), "0.5", "2.0")
         .config("font_scale", "Lyrics Size", ConfigType::SliderFloat, numStr(s.fontScale), "0.7", "1.6")
         .config("background_opacity", "Panel Opacity", ConfigType::SliderFloat, numStr(s.opacity), "0.0", "0.8")
@@ -188,8 +188,6 @@ bool Engine::registerUi() {
         .config("offline_mode", "Offline Mode (cache + local only)", ConfigType::Toggle, boolStr(s.offlineMode))
         .config("auto_search", "Auto Search", ConfigType::Toggle, boolStr(s.autoSearch))
         .config("debug_mode", "Debug Mode", ConfigType::Toggle, boolStr(s.debugMode))
-        .config("hud_units", "HUD Units (0 Fraction, 1 Pixels)", ConfigType::SliderInt, std::to_string(s.hudUnits),
-                "0", "1")
         .onConfigChanged([this](std::string_view, std::string_view key, std::string_view value) {
             onConfigChanged(key, value);
         });
@@ -229,6 +227,9 @@ bool Engine::registerUi() {
     if (!keyHooked) {
         keyHooked = true;
         pl::input::registerKeyCallback([](const pl::input::KeyEvent& ev) { return Engine::get().onKey(ev); });
+        // Soft-keyboard text arrives here, not through key events.
+        pl::input::registerTextInputCallback(
+            [](const pl::input::TextInputEvent& ev) { return Engine::get().onText(ev.text); });
     }
     return moduleOk && buttonsOk;
 }
@@ -264,8 +265,7 @@ void Engine::onConfigChanged(std::string_view key, std::string_view value) {
     else if (key == "debug_mode") {
         s_.debugMode = parseBool(value);
         gDebug.store(s_.debugMode);
-    } else if (key == "hud_units") s_.hudUnits = std::clamp(parseInt(value, s_.hudUnits), 0, 1);
-    else {
+    } else {
         logDebug("ignoring unknown config key '%.*s'", static_cast<int>(key.size()), key.data());
         return;
     }
@@ -405,6 +405,19 @@ void Engine::clearCache() {
     std::lock_guard<std::mutex> lock(mu_);
     setStatusLocked("Cache cleared (" + std::to_string(removed) + " songs)", 3);
     pokeLocked();
+}
+
+bool Engine::onText(const std::string& text) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!running_ || !typing_) return false;
+    for (char c : text) {
+        if (c == '\n' || c == '\r') continue;
+        if (utf8Length(typed_) >= 80) break;
+        typed_.push_back(c);
+    }
+    typingLastInput_ = Clock::now();
+    pokeLocked();
+    return true;
 }
 
 void Engine::beginTyping() {

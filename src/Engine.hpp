@@ -39,6 +39,7 @@ public:
     void onConfigChanged(std::string_view key, std::string_view value);
     void onButton(std::string_view buttonId);
     bool onKey(const pl::input::KeyEvent& ev);
+    bool onText(const std::string& text);
 
 private:
     Engine() = default;

@@ -1,13 +1,16 @@
 // Overlay drawing: builds the list of draw commands for one frame.
 //
-// Layout is expressed in screen fractions (0..1, text size = fraction of screen
-// height). When the "HUD Units" setting is switched to pixels the Painter
-// converts everything using the real display size, which is the escape hatch in
-// case the launcher interprets coordinates differently.
+// Layout is written in screen fractions (0..1, text size = fraction of screen
+// height) and converted by the Painter to what the launcher's overlay expects:
+// view PIXELS, ARGB colours, baseline-anchored text. Centered text uses the
+// launcher's special x = -20000 + offset / w = -2 encoding, and the text
+// background box is requested through x3 (ARGB bit-cast into a float). The
+// launcher already draws a soft shadow under text, so none is added here.
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "Common.hpp"
 #include "Engine.hpp"
@@ -48,35 +51,59 @@ struct Painter {
     std::vector<DrawCommand> out;
     float W = 1920;
     float H = 1080;
-    bool px = false;
+    float bgOpacity = 0.0f;  // text background alpha (HUD mode), 0 = none
 
     float aspect() const { return W / H; }
 
-    void rect(float x, float y, float w, float h, uint32_t color) {
+    void rect(float x, float y, float w, float h, uint32_t color, float radiusPx = 0.0f) {
         DrawCommand d;
         d.type = DrawCommandType::RectFilled;
-        d.x = px ? x * W : x;
-        d.y = px ? y * H : y;
-        d.w = px ? w * W : w;
-        d.h = px ? h * H : h;
+        d.x = x * W;
+        d.y = y * H;
+        d.w = w * W;
+        d.h = h * H;
+        d.x3 = radiusPx;
         d.color = color;
         out.push_back(std::move(d));
     }
 
-    void text(float x, float y, float size, uint32_t color, const std::string& s) {
+    static float bitcast(uint32_t v) {
+        float f;
+        std::memcpy(&f, &v, sizeof f);
+        return f;
+    }
+
+    // Left-aligned text at a fractional position. `bg` is an ARGB box colour or 0.
+    void text(float x, float y, float size, uint32_t color, const std::string& s, uint32_t bg = 0) {
         DrawCommand d;
         d.type = DrawCommandType::Text;
-        d.x = px ? x * W : x;
-        d.y = px ? y * H : y;
-        d.size = px ? size * H : size;
+        d.x = x * W;
+        d.y = y * H;
+        d.w = 0;
+        d.size = size * H;
         d.color = color;
         d.text = s;
+        if (bg != 0) d.x3 = bitcast(bg);
         out.push_back(std::move(d));
     }
 
-    // Approximate text width as a fraction of screen width. The overlay API has
-    // no text measuring call, so this is an estimate (narrow for Latin, full em
-    // for CJK).
+    // Horizontally centered text around cx (fraction). Offset is clamped so the
+    // launcher keeps reading it as "center + offset".
+    void textCenter(float cx, float y, float size, uint32_t color, const std::string& s, uint32_t bg = 0) {
+        DrawCommand d;
+        d.type = DrawCommandType::Text;
+        d.x = -20000.0f + std::min(900.0f, std::max(-900.0f, (cx - 0.5f) * W));
+        d.y = y * H;
+        d.w = -2;
+        d.size = size * H;
+        d.color = color;
+        d.text = s;
+        if (bg != 0) d.x3 = bitcast(bg);
+        out.push_back(std::move(d));
+    }
+
+    // Approximate text width as a fraction of screen width (no measuring call in
+    // the overlay API). Narrow for Latin, a full em for CJK.
     float width(std::string_view s, float size) const {
         float em = 0.0f;
         for (unsigned char c : s) {
@@ -88,11 +115,7 @@ struct Painter {
         return em * size / aspect();
     }
 
-    void shadowText(float x, float y, float size, float alpha, const std::string& s, uint32_t rgb = kWhite) {
-        if (alpha < 0.02f || s.empty()) return;
-        text(x + 0.0012f, y + 0.0020f, size, argb(alpha * 0.85f, kBlack), s);
-        text(x, y, size, argb(alpha, rgb), s);
-    }
+    uint32_t bgFor(float alpha) const { return bgOpacity > 0.01f ? argb(bgOpacity * alpha, kBlack) : 0; }
 };
 
 struct WordFx {
@@ -149,7 +172,7 @@ void drawLine(Painter& P, const std::string& text, float cx, float y, float size
     }
     const bool perWord = fx && (fx->scatter || fx->wave > 0.0f);
     if (!perWord) {
-        P.shadowText(cx - w / 2, y, size, alpha, text);
+        P.textCenter(cx, y, size, argb(alpha, kWhite), text, P.bgFor(alpha));
         return;
     }
 
@@ -170,7 +193,7 @@ void drawLine(Painter& P, const std::string& text, float cx, float y, float size
             a = alpha * e;
         }
         if (fx->wave > 0.0f) dy += fx->wave * std::sin(fx->time * 2.2f + static_cast<float>(i) * 0.8f);
-        P.shadowText(x + dx, y + dy, size, a, words[i]);
+        if (a >= 0.02f) P.text(x + dx, y + dy, size, argb(a, kWhite), words[i]);
         x += ww + space;
     }
 }
@@ -197,7 +220,14 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
     Painter P;
     P.W = static_cast<float>(screenW_);
     P.H = static_cast<float>(screenH_);
-    P.px = s_.hudUnits == 1;
+    {
+        const auto hud = pl::modmenu::getHudSurfaceSize();
+        if (hud.width > 16.0f && hud.height > 16.0f) {
+            P.W = hud.width;
+            P.H = hud.height;
+        }
+    }
+    P.bgOpacity = s_.displayMode == 0 ? s_.opacity : 0.0f;
 
     const bool mode3d = s_.displayMode == 1;
     const float t = std::chrono::duration<float>(now - epoch_).count();
@@ -269,17 +299,6 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
             next = "Press Find to search a song";
         }
 
-        // Background panel (HUD mode only).
-        if (!mode3d && s_.opacity > 0.01f && !cur.empty()) {
-            float w = P.width(cur, size);
-            w = std::max(w, P.width(prev, side));
-            w = std::max(w, P.width(next, side));
-            const float pillW = std::min(0.92f, w + 0.06f);
-            const float top = (prev.empty() ? cy : prevY) - 0.012f;
-            const float bottom = (next.empty() ? cy + size : nextY + side) + 0.016f;
-            P.rect(cx - pillW / 2, top, pillW, bottom - top, argb(s_.opacity, kBlack));
-        }
-
         WordFx fx;
         fx.scatter = scatterStyle && haveLyrics;
         fx.elapsed = elapsed;
@@ -316,11 +335,6 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
         if (!status_.empty() && now < statusUntil_) {
             const float sy = (next.empty() ? cy : nextY) + side * 1.5f;
             const float ssize = 0.026f * s_.fontScale;
-            const float sw = P.width(status_, ssize);
-            if (!mode3d && s_.opacity > 0.01f) {
-                P.rect(0.5f - std::min(0.9f, sw + 0.04f) / 2, sy - 0.008f, std::min(0.9f, sw + 0.04f),
-                       ssize * 1.5f + 0.012f, argb(s_.opacity, kBlack));
-            }
             drawLine(P, status_, 0.5f, sy, ssize, 0.95f, nullptr);
         }
 
@@ -353,7 +367,7 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
     // --- search box -----------------------------------------------------------
     if (typing_) {
         wait = std::min<std::chrono::milliseconds>(wait, 120ms);
-        P.rect(0.22f, 0.34f, 0.56f, 0.17f, argb(0.82f, kBlack));
+        P.rect(0.22f, 0.34f, 0.56f, 0.17f, argb(0.82f, kBlack), 14.0f);
         P.text(0.24f, 0.352f, 0.026f, argb(1.0f, kWhite), "Search song  (Artist - Title)");
         const bool cursor = (std::chrono::duration_cast<std::chrono::milliseconds>(now - epoch_).count() / 500) % 2 == 0;
         std::string shown = typed_;
@@ -369,8 +383,8 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
                       static_cast<int>(idx), static_cast<int>(n), playing_ ? 1 : 0, loading_ ? 1 : 0,
                       origin_.empty() ? "-" : origin_.c_str());
         P.text(0.01f, 0.22f, 0.022f, argb(1.0f, kWhite), buf);
-        std::snprintf(buf, sizeof(buf), "units=%s screen=%dx%d frames=%llu mode=%s style=%d", P.px ? "px" : "frac",
-                      screenW_, screenH_, static_cast<unsigned long long>(frames_), mode3d ? "3d" : "hud",
+        std::snprintf(buf, sizeof(buf), "units=%s hud=%.0fx%.0f frames=%llu mode=%s style=%d", "px",
+                      P.W, P.H, static_cast<unsigned long long>(frames_), mode3d ? "3d" : "hud",
                       s_.animStyle);
         P.text(0.01f, 0.25f, 0.022f, argb(1.0f, kWhite), buf);
         if (!lastNetNote_.empty()) P.text(0.01f, 0.28f, 0.022f, argb(1.0f, kWhite), "net: " + utf8Truncate(lastNetNote_, 90));

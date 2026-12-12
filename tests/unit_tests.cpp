@@ -101,10 +101,9 @@ static void testStore(const fs::path& root) {
     s.animStyle = 2;
     s.animSpeed = 1.5f;
     s.offlineMode = true;
-    s.hudUnits = 1;
     st.saveSettings(s);
     Settings back = st.loadSettings();
-    CHECK(back.animStyle == 2 && back.animSpeed == 1.5f && back.offlineMode && back.hudUnits == 1);
+    CHECK(back.animStyle == 2 && back.animSpeed == 1.5f && back.offlineMode);
 
     // out-of-range values are clamped, corrupt file falls back to defaults
     {
