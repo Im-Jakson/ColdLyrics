@@ -5,16 +5,41 @@ on:
   push:
     branches: [main, master]
     tags: ['v*']
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  unit-tests:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Fetch nlohmann/json (header only)
+        run: git clone --depth 1 --branch v3.11.3 https://github.com/nlohmann/json.git /tmp/nlohmann_json
+
+      - name: Build and run unit tests
+        run: |
+          JNI=$(dirname "$(dirname "$(readlink -f "$(which javac)")")")/include
+          g++ -std=c++20 -Wall -Wextra -I src -I /tmp/nlohmann_json/include -I "$JNI" -I "$JNI/linux" \
+            tests/unit_tests.cpp src/Common.cpp src/Lrc.cpp src/Store.cpp src/Provider.cpp src/Net.cpp \
+            -o unit_tests
+          ./unit_tests
+
+  build:
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # needed to attach the .levipack to a release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version from manifest
+        id: meta
+        run: echo "version=$(python3 -c "import json;print(json.load(open('manifest.json'))['version'])")" >> "$GITHUB_OUTPUT"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -42,17 +67,29 @@ jobs:
       - name: Package .levipack
         run: |
           test -f build/libcoldlyrics.so
+          NAME="ColdLyrics-v${{ steps.meta.outputs.version }}-arm64-v8a"
           mkdir -p dist/coldlyrics
           cp manifest.json dist/coldlyrics/manifest.json
           cp build/libcoldlyrics.so dist/coldlyrics/libcoldlyrics.so
-          cp -r config resources dist/coldlyrics/
-          cd dist
-          zip -r ColdLyrics-v1.0.0-arm64-v8a.levipack coldlyrics
-          unzip -l ColdLyrics-v1.0.0-arm64-v8a.levipack
+          cp -r resources dist/coldlyrics/
+          (cd dist && zip -r "$NAME.levipack" coldlyrics && unzip -l "$NAME.levipack")
+          echo "PACK=dist/$NAME.levipack" >> "$GITHUB_ENV"
+          echo "PACK_NAME=$NAME" >> "$GITHUB_ENV"
 
       - name: Upload .levipack artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ColdLyrics-v1.0.0-arm64-v8a
-          path: dist/ColdLyrics-v1.0.0-arm64-v8a.levipack
+          name: ${{ env.PACK_NAME }}
+          path: ${{ env.PACK }}
           if-no-files-found: error
+
+      # Pushing a tag like v1.1.0 publishes a public release anyone can download
+      # without logging in to GitHub (workflow artifacts require a login).
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.PACK }}
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

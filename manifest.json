@@ -2,7 +2,7 @@
   "type": "preload-native",
   "name": "ColdLyrics",
   "author": "Jakson",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "entry": "libcoldlyrics.so",
   "minecraft_versions": [],
   "overwrite_files": [],

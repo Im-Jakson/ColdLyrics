@@ -15,9 +15,39 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(preloader)
 
-add_library(coldlyrics SHARED src/main.cpp)
-# main.cpp uses __android_log_print from Android's system log library.
+# The preloader already pulls in nlohmann_json (privately). Reuse that target if
+# it is visible, otherwise fetch our own copy.
+if(NOT TARGET nlohmann_json)
+  FetchContent_Declare(
+    nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG v3.11.3
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
+add_library(coldlyrics SHARED
+  src/main.cpp
+  src/Common.cpp
+  src/Lrc.cpp
+  src/Net.cpp
+  src/Store.cpp
+  src/Provider.cpp
+  src/Engine.cpp
+  src/Render.cpp
+)
+target_include_directories(coldlyrics PRIVATE src)
+
 find_library(ANDROID_LOG_LIBRARY log REQUIRED)
-target_link_libraries(coldlyrics PRIVATE preloader ${ANDROID_LOG_LIBRARY})
-target_compile_options(coldlyrics PRIVATE -Wall -Wextra -Wpedantic -fvisibility=hidden)
+target_link_libraries(coldlyrics PRIVATE preloader nlohmann_json ${ANDROID_LOG_LIBRARY})
+
+# Small and fast: optimise for size, drop unused code.
+target_compile_options(coldlyrics PRIVATE
+  -Wall -Wextra -Wpedantic
+  -fvisibility=hidden -fvisibility-inlines-hidden
+  -ffunction-sections -fdata-sections
+  $<$<CONFIG:Release>:-Os>
+)
+target_link_options(coldlyrics PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
 set_target_properties(coldlyrics PROPERTIES OUTPUT_NAME "coldlyrics")
