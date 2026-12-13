@@ -14,18 +14,27 @@ A lightweight lyrics overlay for Minecraft Bedrock on **LeviLauncher Android** (
 
 ## How to use
 
-1. Type `Artist - Title` in the **Song** box and press **Search lyrics**.
-2. Wrong song? Press **Wrong song? Try next match** to cycle through the other results.
-3. Press **Play / Pause**. If you put an audio file named `Artist - Title.mp3` in the mod's `resources/music` folder, it plays for real and the lyrics follow it. Otherwise only the lyric clock runs, so press Play when your own player starts.
+The flow is: **pick a song → find its lyrics online → choose the matching version → Play.**
+
+1. **Pick a song.** Menu → **Open Library**, then press **Select #1 … #6** (use **Next Page** / **Previous Page**). *Library View* switches between All, Local Files, Favorites and History. No file yet? Type `Artist - Title` in the **Song** box instead.
+2. **Search lyrics online.** Picking a song from the library searches automatically; with the Song box, press **Search Lyrics Online**.
+3. **Choose the matching version.** A list appears on screen with every version found: title, length, `[Synced]` or `[Plain]`, and the first lyric line so you can recognise the right one. Press **Select #n** to use it. **Show Search Results** reopens the list.
+4. **Press Play / Pause.** If the song has an audio file in `resources/music` it plays for real and the lyrics follow it. Otherwise only the lyric clock runs, so press Play when your own player starts.
+5. **Lyrics early or late?** Use **Lyrics Earlier / Later** (−1 s, −0.25 s, +0.25 s, +1 s). The correction is remembered for that song; **Reset Lyric Sync** clears it.
+
+Your own audio: put `Artist - Title.mp3` (mp3, m4a, aac, ogg, opus, wav, flac) in the mod's `resources/music` folder.
 
 | Menu button | What it does |
 |---|---|
-| **Search lyrics** | Looks up the song in the Song box (empty = reload the current song). |
-| **Wrong song? Try next match** | Switches to the next best online result. |
+| **Open Library / Library View** | Lists your songs (local files, favorites, history). |
+| **Search Lyrics Online** | Looks up the Song box (empty = the current song) and shows all versions found. |
+| **Show Search Results** | Reopens the version list. |
+| **Select #1–#6, Next/Previous Page, Close List** | Operate whichever list is open. |
 | **Play / Pause** | Plays/pauses local audio (if found) and the lyric clock. |
-| **Previous / Next song** | Move through your library (favorites, history, local music). Previous restarts the song first if it is past 3 seconds. |
-| **Favorite current song** | Add or remove it from favorites. |
-| **Clear lyrics cache** | Clears the offline lyrics cache. |
+| **Previous / Next Track** | Move through your library. Previous restarts the song first if it is past 3 seconds. |
+| **Add / Remove Favorite** | Toggles the current song in Favorites. |
+| **Lyrics Earlier / Later, Reset Lyric Sync** | Corrects the lyric timing for this song. |
+| **Clear Lyrics Cache** | Clears the offline lyrics cache. |
 
 **Volume** (menu slider) only affects local audio.
 
@@ -39,7 +48,7 @@ Lyrics come from the free [LRCLIB](https://lrclib.net) service (timed LRC when a
 |---|---|
 | Lyrics Source | 0 Online, 1 Local files, 2 Both |
 | Music Source | 0 Vanilla (built-in instrumental list), 1 Custom (favorites, history, local files), 2 Both |
-| Display Mode | 0 HUD, 1 3D (experimental: large floating text with a gentle sway; it is still a 2D overlay) |
+| Display Mode | HUD (lines near the bottom) or **Sky (3D look)**: big words appear one by one along a gentle arc near the top of the screen. It is a 2D overlay, not text inside the world. |
 | Animation Style | 0 Fade, 1 Float, 2 Scatter |
 | Animation Speed | 0.5 – 2.0 |
 | Lyrics Size / Panel Opacity | appearance |
@@ -51,7 +60,7 @@ Lyrics come from the free [LRCLIB](https://lrclib.net) service (timed LRC when a
 ## Limits (what this mod does *not* do)
 
 - It only plays audio files **you put in `resources/music`** (mp3, m4a, ogg, wav, flac). It does not stream music and cannot read what another app is playing: Android only gives that to apps with notification access. Without a local file the lyric clock is driven by the **Play / Pause** button.
-- **3D** mode is a 2D overlay with a floating look. Text anchored inside the Minecraft world is not possible with the launcher's overlay API.
+- **Sky** mode is a 2D overlay with a floating look. Text anchored inside the Minecraft world would need a hook into the game's renderer, which the launcher's overlay API does not offer.
 - Vanilla Minecraft music has no lyrics; the Vanilla source only lists the track names.
 - Text uses the launcher's built-in font; some non-Latin scripts may show as boxes.
 - Network lookups use a 6 second timeout; failures show a message instead of freezing the game.

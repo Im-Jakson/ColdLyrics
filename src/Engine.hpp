@@ -23,6 +23,15 @@
 
 namespace cl {
 
+// What the on-screen picker list is showing.
+enum class Panel { None, Results, Library };
+
+struct LibItem {
+    TrackInfo track;
+    bool audio = false;  // a local audio file exists for it
+    bool fav = false;
+};
+
 class Engine {
 public:
     using Clock = std::chrono::steady_clock;
@@ -53,8 +62,13 @@ private:
     void clearCache();
     void onAction(std::string_view action);
     void submitSearch();
-    void nextMatch();
     void prepareAudioLocked();
+    void openResults();
+    void openLibrary();
+    void pickItem(size_t slot);
+    void pageStep(int delta);
+    void closePanel();
+    void adjustSync(int64_t deltaMs, bool reset);
 
     // --- State changes (caller holds mu_) --------------------------------
     void setStatusLocked(std::string text, int seconds = 5);
@@ -63,11 +77,13 @@ private:
     void pokeLocked();
     void setPositionLocked(int64_t ms, Clock::time_point now);
     void applyTrackLocked(const TrackInfo& t, Lyrics lyrics);
-    void selectEntryLocked(const TrackInfo& t);
+    void selectEntryLocked(const TrackInfo& t, bool forceSearch = false);
+    void applyAltLocked(size_t idx);
+    void refreshLibraryLocked();
     void startFetchLocked(const std::string& query, bool fromUser);
     std::vector<TrackInfo> buildPlaylistLocked();
 
-    void fetchWorker(uint64_t gen, std::string query, Settings settings);
+    void fetchWorker(uint64_t gen, std::string query, Settings settings, bool wantList);
     void finishFetch(uint64_t gen, const std::string& query, FetchResult result);
 
     // --- Overlay thread ---------------------------------------------------
@@ -101,6 +117,18 @@ private:
     std::vector<Alt> alts_;
     size_t altIdx_ = 0;
     Clock::time_point lastAudioSync_{};
+    std::string audioPath_;
+    bool audioLoading_ = false;
+
+    // Picker list (search results / library) and lyric timing correction
+    static constexpr size_t kPageSize = 6;
+    Panel panel_ = Panel::None;
+    size_t panelPage_ = 0;
+    int libView_ = 0;  // 0 All, 1 Local, 2 Favorites, 3 History
+    std::vector<LibItem> libItems_;
+    Clock::time_point panelUntil_{};
+    bool listWanted_ = false;
+    int64_t offsetMs_ = 0;
 
     // Current track
     bool hasTrack_ = false;

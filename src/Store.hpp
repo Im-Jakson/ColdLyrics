@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -49,6 +50,10 @@ public:
     std::vector<TrackInfo> history();
     std::optional<TrackInfo> lastTrack();
 
+    // Per-song lyric timing correction in ms (positive = lyrics appear later).
+    int64_t syncOffset(const TrackInfo& t);
+    void setSyncOffset(const TrackInfo& t, int64_t ms);
+
     // Lyrics cache
     std::optional<CachedLyrics> readCache(const std::string& queryKey);
     void writeCache(const std::string& queryKey, const CachedLyrics& value);
@@ -70,6 +75,7 @@ private:
     std::vector<TrackInfo> favorites_;
     std::vector<TrackInfo> history_;
     std::optional<TrackInfo> last_;
+    std::map<std::string, int64_t> offsets_;
 };
 
 }  // namespace cl

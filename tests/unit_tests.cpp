@@ -94,6 +94,21 @@ static void testStore(const fs::path& root) {
     Store st;
     st.init(root / "config", root / "data", root / "res");
 
+    {
+        TrackInfo t;
+        t.artist = "Coldplay";
+        t.title = "Yellow";
+        CHECK(st.syncOffset(t) == 0);
+        st.setSyncOffset(t, 1250);
+        CHECK(st.syncOffset(t) == 1250);
+        Store again;
+        again.init(root / "config", root / "data", root / "res");
+        again.loadLibrary();
+        CHECK(again.syncOffset(t) == 1250);  // persisted
+        st.setSyncOffset(t, 0);
+        CHECK(st.syncOffset(t) == 0);
+    }
+
     Settings def = st.loadSettings();
     CHECK(def.animSpeed == 1.0f && def.cacheEnabled);
 
@@ -196,6 +211,7 @@ static void testProvider(const fs::path& root) {
       {"trackName":"Yellow","artistName":"Nobody","duration":1,"syncedLyrics":null,"plainLyrics":null,"instrumental":false}
     ])json", "coldplay yellow");
     CHECK(multi.status == FetchResult::Status::Ok && multi.track.artist == "Coldplay");
+    CHECK(multi.alts.size() == 2 && multi.alts[0].hasSync && multi.alts[0].preview == "b");
     CHECK(multi.alts.size() == 2 && multi.alts[0].track.artist == "Coldplay" && multi.alts[1].track.artist == "Cover Band");
 }
 

@@ -17,6 +17,8 @@ struct Alt {
     TrackInfo track;
     std::string synced;
     std::string plain;
+    std::string preview;  // first lyric line, to recognise the right version
+    bool hasSync = false;
 };
 
 struct FetchResult {

@@ -219,6 +219,16 @@ FetchResult parseOnlineResponse(const std::string& body, const std::string& quer
         alt.track.instrumental = r.second->value("instrumental", false);
         alt.synced = jsonString(*r.second, "syncedLyrics");
         alt.plain = jsonString(*r.second, "plainLyrics");
+        alt.hasSync = !alt.synced.empty();
+        {
+            const Lyrics ly = buildLyrics(alt.synced, alt.plain, alt.track.durationMs);
+            for (const auto& line : ly.lines) {
+                if (!line.text.empty()) {
+                    alt.preview = utf8Truncate(line.text, 56);
+                    break;
+                }
+            }
+        }
         if (alt.track.valid()) res.alts.push_back(std::move(alt));
     }
     if (!best) {

@@ -1,6 +1,7 @@
 #include "Engine.hpp"
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <cstdlib>
 
@@ -162,16 +163,31 @@ bool Engine::registerUi() {
     // folder name and rejects any module/button that declares a different one.
     // Leaving it empty makes the registration inherit the correct owner.
     pl::modmenu::ModuleBuilder mb(kModuleId, "ColdLyrics");
-    mb.description("Synced lyrics on your HUD. Type a song, press Search, then Play.")
+    mb.description("Pick a song from the library, choose the matching online lyrics, then press Play.")
         .defaultEnabled(true)
         .config("query", "Song (Artist - Title)", ConfigType::Text, "")
-        .config("act_search", "Search lyrics", ConfigType::Button, "false")
-        .config("act_nextmatch", "Wrong song? Try next match", ConfigType::Button, "false")
+        .config("act_search", "Search Lyrics Online", ConfigType::Button, "false")
+        .config("act_library", "Open Library", ConfigType::Button, "false")
+        .config("library_view", "Library View", ConfigType::Radio, "0", "All,Local Files,Favorites,History")
+        .config("act_results", "Show Search Results", ConfigType::Button, "false")
+        .config("act_pick1", "Select #1", ConfigType::Button, "false")
+        .config("act_pick2", "Select #2", ConfigType::Button, "false")
+        .config("act_pick3", "Select #3", ConfigType::Button, "false")
+        .config("act_pick4", "Select #4", ConfigType::Button, "false")
+        .config("act_pick5", "Select #5", ConfigType::Button, "false")
+        .config("act_pick6", "Select #6", ConfigType::Button, "false")
+        .config("act_pageprev", "Previous Page", ConfigType::Button, "false")
+        .config("act_pagenext", "Next Page", ConfigType::Button, "false")
+        .config("act_closelist", "Close List", ConfigType::Button, "false")
         .config("act_play", "Play / Pause", ConfigType::Button, "false")
-        .config("act_prev", "Previous song", ConfigType::Button, "false")
-        .config("act_next", "Next song", ConfigType::Button, "false")
-        .config("act_fav", "Favorite current song", ConfigType::Button, "false")
-        .config("act_clear", "Clear lyrics cache", ConfigType::Button, "false")
+        .config("act_prev", "Previous Track", ConfigType::Button, "false")
+        .config("act_next", "Next Track", ConfigType::Button, "false")
+        .config("act_fav", "Add / Remove Favorite", ConfigType::Button, "false")
+        .config("act_sync_m1", "Lyrics Earlier (-1 s)", ConfigType::Button, "false")
+        .config("act_sync_m025", "Lyrics Earlier (-0.25 s)", ConfigType::Button, "false")
+        .config("act_sync_p025", "Lyrics Later (+0.25 s)", ConfigType::Button, "false")
+        .config("act_sync_p1", "Lyrics Later (+1 s)", ConfigType::Button, "false")
+        .config("act_sync_reset", "Reset Lyric Sync", ConfigType::Button, "false")
         .config("lyrics_hud", "Show Lyrics", ConfigType::Toggle, boolStr(s.lyricsHud))
         .config("show_track_info", "Show Track Info", ConfigType::Toggle, boolStr(s.showTrackInfo))
         .config("lyrics_source", "Lyrics Source", ConfigType::Radio, std::to_string(s.lyricsSource),
@@ -179,7 +195,7 @@ bool Engine::registerUi() {
         .config("music_source", "Music Source", ConfigType::Radio, std::to_string(s.musicSource),
                 "Vanilla,Custom,Both")
         .config("display_mode", "Display Mode", ConfigType::Radio, std::to_string(s.displayMode),
-                "HUD,3D (experimental)")
+                "HUD,Sky (3D look)")
         .config("animation_style", "Animation Style", ConfigType::Radio, std::to_string(s.animStyle),
                 "Fade,Float,Scatter")
         .config("animation_speed", "Animation Speed", ConfigType::SliderFloat, numStr(s.animSpeed), "0.5", "2.0")
@@ -189,6 +205,7 @@ bool Engine::registerUi() {
         .config("cache_enabled", "Cache Lyrics", ConfigType::Toggle, boolStr(s.cacheEnabled))
         .config("offline_mode", "Offline Mode (cache + local only)", ConfigType::Toggle, boolStr(s.offlineMode))
         .config("auto_search", "Auto Search", ConfigType::Toggle, boolStr(s.autoSearch))
+        .config("act_clear", "Clear Lyrics Cache", ConfigType::Button, "false")
         .config("debug_mode", "Debug Mode", ConfigType::Toggle, boolStr(s.debugMode))
         .onConfigChanged([this](std::string_view, std::string_view key, std::string_view value) {
             onConfigChanged(key, value);
@@ -246,6 +263,15 @@ void Engine::onConfigChanged(std::string_view key, std::string_view value) {
         query_ = utf8Truncate(std::string(value), 80);
         return;
     }
+    if (key == "library_view") {
+        libView_ = std::clamp(parseInt(value, libView_), 0, 3);
+        if (panel_ == Panel::Library) {
+            refreshLibraryLocked();
+            panelPage_ = 0;
+        }
+        pokeLocked();
+        return;
+    }
     if (key == "lyrics_hud") s_.lyricsHud = parseBool(value);
     else if (key == "show_track_info") s_.showTrackInfo = parseBool(value);
     else if (key == "lyrics_source") s_.lyricsSource = std::clamp(parseInt(value, s_.lyricsSource), 0, 2);
@@ -290,7 +316,17 @@ void Engine::onAction(std::string_view a) {
     else if (a == "fav") toggleFavorite();
     else if (a == "clear") clearCache();
     else if (a == "search") submitSearch();
-    else if (a == "nextmatch") nextMatch();
+    else if (a == "library") openLibrary();
+    else if (a == "results") openResults();
+    else if (a == "pageprev") pageStep(-1);
+    else if (a == "pagenext") pageStep(+1);
+    else if (a == "closelist") closePanel();
+    else if (a.size() == 5 && a.substr(0, 4) == "pick" && a[4] >= '1' && a[4] <= '6') pickItem(static_cast<size_t>(a[4] - '1'));
+    else if (a == "sync_m1") adjustSync(-1000, false);
+    else if (a == "sync_m025") adjustSync(-250, false);
+    else if (a == "sync_p025") adjustSync(+250, false);
+    else if (a == "sync_p1") adjustSync(+1000, false);
+    else if (a == "sync_reset") adjustSync(0, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -387,7 +423,7 @@ void Engine::submitSearch() {
     } else if (hasTrack_ && !track_.instrumental) {
         startFetchLocked(track_.query(), true);
     } else {
-        setStatusLocked("Type a song in the Song box first", 4);
+        setStatusLocked("Type Artist - Title in the Song box, or pick a song from the Library", 5);
     }
     pokeLocked();
 }
@@ -431,16 +467,28 @@ void Engine::applyTrackLocked(const TrackInfo& t, Lyrics lyrics) {
     baseMs_ = 0;
     anchor_ = Clock::now();
     lineIdx_ = -2;
+    offsetMs_ = store_.syncOffset(track_);
     prepareAudioLocked();
 }
 
 void Engine::prepareAudioLocked() {
+    const std::filesystem::path p =
+        track_.valid() ? findAudioFile(store_.localMusicDirs(), track_, lastQuery_) : std::filesystem::path();
+    if (!p.empty() && p.string() == audioPath_ && (audioReady_ || audioLoading_)) {
+        if (audioReady_) {  // same song, different lyric version: just rewind
+            audio_.pause();
+            audio_.seek(0);
+        }
+        return;
+    }
     audioReady_ = false;
+    audioLoading_ = false;
+    audioPath_.clear();
     const uint64_t token = ++audioToken_;
     audio_.expect(token);  // also drops the previous player
-    if (!track_.valid()) return;
-    const std::filesystem::path p = findAudioFile(store_.localMusicDirs(), track_, lastQuery_);
     if (p.empty()) return;
+    audioPath_ = p.string();
+    audioLoading_ = true;
     ++workers_;
     auto job = [this, token, path = p.string()] {
         int64_t dur = 0;
@@ -450,12 +498,14 @@ void Engine::prepareAudioLocked() {
         --workers_;
         cv_.notify_all();
         if (!running_ || token != audioToken_) return;
+        audioLoading_ = false;
         if (ok) {
             audioReady_ = true;
             if (dur > 0) track_.durationMs = dur;
-            setStatusLocked("Audio ready - press Play", 5);
+            setStatusLocked("Audio loaded. Press Play.", 4);
         } else if (err != "superseded") {
-            setStatusLocked("Audio: " + err, 6);
+            audioPath_.clear();
+            setStatusLocked("Audio could not be loaded: " + err, 6);
             lastNetNote_ = "audio: " + err;
         }
         pokeLocked();
@@ -468,29 +518,130 @@ void Engine::prepareAudioLocked() {
     }
 }
 
-void Engine::nextMatch() {
-    std::lock_guard<std::mutex> lock(mu_);
-    if (alts_.size() < 2) {
-        setStatusLocked("No other matches for this search", 4);
-        pokeLocked();
-        return;
-    }
-    altIdx_ = (altIdx_ + 1) % alts_.size();
-    const Alt& a = alts_[altIdx_];
+void Engine::applyAltLocked(size_t idx) {
+    if (idx >= alts_.size()) return;
+    altIdx_ = idx;
+    const Alt& a = alts_[idx];
     Lyrics ly = buildLyrics(a.synced, a.plain, a.track.durationMs);
     ly.instrumental = a.track.instrumental;
     const TrackInfo t = a.track;
-    const size_t idx = altIdx_;
-    const size_t total = alts_.size();
     applyTrackLocked(t, std::move(ly));
     store_.pushHistory(t);
-    setStatusLocked("Match " + std::to_string(idx + 1) + "/" + std::to_string(total) + ": " +
-                        utf8Truncate(t.display(), 50),
-                    6);
+}
+
+void Engine::refreshLibraryLocked() {
+    libItems_.clear();
+    std::vector<std::string> seen;
+    std::set<std::string> audioKeys;
+    const auto audio = listLocalAudio(store_.localMusicDirs());
+    for (const auto& a : audio) audioKeys.insert(a.track.key());
+    auto add = [&](const TrackInfo& t) {
+        if (!t.valid()) return;
+        const std::string key = t.key();
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) return;
+        seen.push_back(key);
+        LibItem it;
+        it.track = t;
+        it.audio = audioKeys.count(key) > 0;
+        it.fav = store_.isFavorite(t);
+        libItems_.push_back(std::move(it));
+    };
+    if (libView_ == 0 || libView_ == 2) for (const auto& t : store_.favorites()) add(t);
+    if (libView_ <= 1) {
+        for (const auto& a : audio) add(a.track);
+        for (const auto& t : listLocalTracks(store_.localLyricDirs())) add(t);
+    }
+    if (libView_ == 0 || libView_ == 3) for (const auto& t : store_.history()) add(t);
+}
+
+void Engine::openLibrary() {
+    std::lock_guard<std::mutex> lock(mu_);
+    refreshLibraryLocked();
+    panel_ = Panel::Library;
+    panelPage_ = 0;
+    panelUntil_ = Clock::now() + std::chrono::seconds(150);
+    if (libItems_.empty()) {
+        setStatusLocked("Library is empty. Add audio files to resources/music (see README), or search a song.", 8);
+    }
     pokeLocked();
 }
 
-void Engine::selectEntryLocked(const TrackInfo& t) {
+void Engine::openResults() {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (alts_.empty()) {
+        setStatusLocked("No search results yet. Choose a song, then use Search Lyrics Online.", 6);
+    } else {
+        panel_ = Panel::Results;
+        panelPage_ = altIdx_ / kPageSize;
+        panelUntil_ = Clock::now() + std::chrono::seconds(150);
+    }
+    pokeLocked();
+}
+
+void Engine::closePanel() {
+    std::lock_guard<std::mutex> lock(mu_);
+    panel_ = Panel::None;
+    pokeLocked();
+}
+
+void Engine::pageStep(int delta) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (panel_ == Panel::None) return;
+    const size_t total = panel_ == Panel::Results ? alts_.size() : libItems_.size();
+    const size_t pages = std::max<size_t>(1, (total + kPageSize - 1) / kPageSize);
+    const long next = static_cast<long>(panelPage_) + delta;
+    panelPage_ = static_cast<size_t>(std::clamp<long>(next, 0, static_cast<long>(pages) - 1));
+    panelUntil_ = Clock::now() + std::chrono::seconds(150);
+    pokeLocked();
+}
+
+void Engine::pickItem(size_t slot) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const size_t idx = panelPage_ * kPageSize + slot;
+    if (panel_ == Panel::Results) {
+        if (idx >= alts_.size()) {
+            setStatusLocked("There is no result #" + std::to_string(slot + 1) + " on this page", 4);
+        } else {
+            applyAltLocked(idx);
+            panel_ = Panel::None;
+            setStatusLocked("Selected: " + utf8Truncate(track_.display(), 50) + ". Press Play when the song starts.", 8);
+        }
+    } else if (panel_ == Panel::Library) {
+        if (idx >= libItems_.size()) {
+            setStatusLocked("There is no song #" + std::to_string(slot + 1) + " on this page", 4);
+        } else {
+            const TrackInfo t = libItems_[idx].track;
+            panel_ = Panel::None;
+            selectEntryLocked(t, true);  // loads the audio, then searches lyrics online
+        }
+    } else {
+        setStatusLocked("Open the Library or Search Results first", 4);
+    }
+    pokeLocked();
+}
+
+void Engine::adjustSync(int64_t deltaMs, bool reset) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!hasTrack_) {
+        setStatusLocked("Load a song before adjusting lyric sync", 4);
+        pokeLocked();
+        return;
+    }
+    offsetMs_ = reset ? 0 : std::clamp<int64_t>(offsetMs_ + deltaMs, -30000, 30000);
+    store_.setSyncOffset(track_, offsetMs_);
+    lineIdx_ = -2;
+    char buf[64];
+    if (offsetMs_ == 0) {
+        std::snprintf(buf, sizeof buf, "Lyric sync reset");
+    } else {
+        std::snprintf(buf, sizeof buf, "Lyric sync: %+.2f s (%s)", static_cast<double>(offsetMs_) / 1000.0,
+                      offsetMs_ > 0 ? "lyrics appear later" : "lyrics appear earlier");
+    }
+    setStatusLocked(buf, 4);
+    pokeLocked();
+}
+
+void Engine::selectEntryLocked(const TrackInfo& t, bool forceSearch) {
     ++gen_;  // a newer selection supersedes any lookup that is still running
     loading_ = false;
     alts_.clear();
@@ -501,10 +652,10 @@ void Engine::selectEntryLocked(const TrackInfo& t) {
     origin_.clear();
     if (t.instrumental) {
         setStatusLocked("Instrumental - no lyrics", 4);
-    } else if (s_.autoSearch) {
-        startFetchLocked(t.query(), false);
+    } else if (forceSearch || s_.autoSearch) {
+        startFetchLocked(t.query(), forceSearch);
     } else {
-        setStatusLocked("Press Search to load lyrics for " + t.display(), 6);
+        setStatusLocked("Use Search Lyrics Online for " + t.display(), 6);
     }
 }
 
@@ -539,13 +690,14 @@ void Engine::startFetchLocked(const std::string& query, bool fromUser) {
     if (q.empty()) return;
     const uint64_t gen = ++gen_;
     loading_ = true;
+    listWanted_ = fromUser;
     lastQuery_ = q;
-    setStatusLocked("Searching: " + utf8Truncate(q, 50), 30);
+    setStatusLocked("Searching lyrics: " + utf8Truncate(q, 50), 30);
     ++workers_;
     const Settings snapshot = s_;
     logDebug("lookup #%llu '%s' (user=%d)", static_cast<unsigned long long>(gen), q.c_str(), fromUser ? 1 : 0);
     try {
-        std::thread(&Engine::fetchWorker, this, gen, q, snapshot).detach();
+        std::thread(&Engine::fetchWorker, this, gen, q, snapshot, fromUser).detach();
     } catch (const std::exception& e) {
         --workers_;
         loading_ = false;
@@ -554,43 +706,67 @@ void Engine::startFetchLocked(const std::string& query, bool fromUser) {
     }
 }
 
-void Engine::fetchWorker(uint64_t gen, std::string query, Settings settings) {
+void Engine::fetchWorker(uint64_t gen, std::string query, Settings settings, bool wantList) {
     FetchResult result;
     try {
         const std::string qkey = normalizeKey(query);
         bool done = false;
 
-        if (settings.cacheEnabled) {
+        auto tryCache = [&] {
+            if (!settings.cacheEnabled) return;
             if (const auto cached = store_.readCache(qkey)) {
                 result = fromCache(*cached);
                 done = result.status == FetchResult::Status::Ok && (!result.lyrics.empty() || result.track.instrumental);
             }
-        }
-        if (!done && settings.lyricsSource != 0) {
+        };
+        auto tryLocal = [&] {
+            if (settings.lyricsSource == 0) return;
             FetchResult local = lookupLocal(query, store_.localLyricDirs());
             if (local.status == FetchResult::Status::Ok) {
                 result = std::move(local);
                 done = true;
             }
-        }
-        if (!done) {
-            if (settings.offlineMode) {
-                result = FetchResult{};
-                result.status = FetchResult::Status::Offline;
-                result.message = "Offline mode: nothing cached or local for this song";
-            } else if (settings.lyricsSource == 1) {
-                result = FetchResult{};
-                result.status = FetchResult::Status::NotFound;
-                result.message = "No matching .lrc file in the lyrics folder";
-            } else {
-                result = lookupOnline(vm_, query, kNetTimeoutMs);
-                if (result.status == FetchResult::Status::Ok && settings.cacheEnabled) {
+        };
+        const bool onlineAllowed = !settings.offlineMode && settings.lyricsSource != 1;
+        auto tryOnline = [&] {
+            result = lookupOnline(vm_, query, kNetTimeoutMs);
+            if (result.status == FetchResult::Status::Ok) {
+                done = true;
+                if (settings.cacheEnabled) {
                     CachedLyrics c;
                     c.track = result.track;
                     c.synced = result.synced;
                     c.plain = result.plain;
                     store_.writeCache(qkey, c);
                     store_.writeCache(normalizeKey(result.track.artist + " " + result.track.title), c);
+                }
+            }
+        };
+
+        if (wantList && onlineAllowed) {
+            // An explicit search asks the server again so the user gets the list of
+            // versions to choose from; cache and local files are only the fallback.
+            tryLocal();
+            if (!done) tryOnline();
+            if (!done) {
+                const FetchResult onlineFailure = result;
+                tryCache();
+                if (!done) result = onlineFailure;
+            }
+        } else {
+            tryCache();
+            if (!done) tryLocal();
+            if (!done) {
+                if (settings.offlineMode) {
+                    result = FetchResult{};
+                    result.status = FetchResult::Status::Offline;
+                    result.message = "Offline mode: nothing cached or local for this song";
+                } else if (settings.lyricsSource == 1) {
+                    result = FetchResult{};
+                    result.status = FetchResult::Status::NotFound;
+                    result.message = "No matching .lrc file in the lyrics folder";
+                } else {
+                    tryOnline();
                 }
             }
         }
@@ -630,22 +806,29 @@ void Engine::finishFetch(uint64_t gen, const std::string& query, FetchResult res
             alts_ = std::move(result.alts);
             altIdx_ = 0;
             store_.pushHistory(t);
-            setStatusLocked("Found: " + utf8Truncate(t.display(), 50) + " (" + origin_ + "). " +
-                                (alts_.size() > 1 ? "Wrong song? Try next match. " : "") + "Press Play.",
-                            9);
+            if (listWanted_ && alts_.size() > 1) {
+                panel_ = Panel::Results;
+                panelPage_ = 0;
+                panelUntil_ = Clock::now() + std::chrono::seconds(150);
+                setStatusLocked(std::to_string(alts_.size()) + " lyric versions found. Pick the best match with Select #1-#" +
+                                    std::to_string(std::min(alts_.size(), kPageSize)) + ", then press Play.",
+                                12);
+            } else {
+                setStatusLocked("Lyrics loaded: " + utf8Truncate(t.display(), 50) + " (" + origin_ + "). Press Play.", 9);
+            }
             lastNetNote_ = origin_ + " ok";
             break;
         }
         case S::NotFound:
-            setStatusLocked(result.message.empty() ? "No lyrics found for: " + utf8Truncate(query, 40) : result.message, 6);
+            setStatusLocked(result.message.empty() ? "No lyrics found for \"" + utf8Truncate(query, 40) + "\". Try Artist - Title." : result.message, 6);
             lastNetNote_ = "not found";
             break;
         case S::Timeout:
-            setStatusLocked("Network timeout. Try again, or turn on Offline Mode.", 6);
+            setStatusLocked("Connection timed out. Try again, or enable Offline Mode.", 6);
             lastNetNote_ = "timeout: " + result.message;
             break;
         case S::NetError:
-            setStatusLocked("Network error: " + utf8Truncate(result.message, 60), 7);
+            setStatusLocked("Network error: " + utf8Truncate(result.message, 60) + ". Check your connection.", 7);
             lastNetNote_ = "error: " + result.message;
             break;
         case S::Offline:

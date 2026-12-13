@@ -17,6 +17,7 @@ namespace {
 
 constexpr size_t kMaxHistory = 50;
 constexpr size_t kMaxFavorites = 200;
+constexpr size_t kMaxOffsets = 300;
 constexpr size_t kMaxCacheFiles = 80;
 constexpr uintmax_t kMaxJsonBytes = 4 * 1024 * 1024;
 
@@ -161,6 +162,7 @@ void Store::loadLibrary() {
     std::lock_guard<std::mutex> lock(mu_);
     favorites_.clear();
     history_.clear();
+    offsets_.clear();
     last_.reset();
     if (!readFile(dataDir_ / "library.json", text)) return;
     try {
@@ -178,6 +180,13 @@ void Store::loadLibrary() {
                 if (t.valid()) putUnique(history_, t, false, kMaxHistory);
             }
         }
+        if (j.contains("offsets") && j["offsets"].is_object()) {
+            for (auto it = j["offsets"].begin(); it != j["offsets"].end(); ++it) {
+                if (it.value().is_number_integer() && offsets_.size() < kMaxOffsets) {
+                    offsets_[it.key()] = std::clamp<int64_t>(it.value().get<int64_t>(), -30000, 30000);
+                }
+            }
+        }
         if (j.contains("last")) {
             TrackInfo t = trackFromJson(j["last"]);
             if (t.valid()) last_ = t;
@@ -192,7 +201,9 @@ void Store::saveLibraryLocked() {
     for (const auto& t : favorites_) fav.push_back(trackToJson(t));
     json hist = json::array();
     for (const auto& t : history_) hist.push_back(trackToJson(t));
-    json j{{"favorites", fav}, {"history", hist}};
+    json offs = json::object();
+    for (const auto& kv : offsets_) offs[kv.first] = kv.second;
+    json j{{"favorites", fav}, {"history", hist}, {"offsets", offs}};
     if (last_) j["last"] = trackToJson(*last_);
     if (!writeFileAtomic(dataDir_ / "library.json", j.dump(1))) logWarn("could not write library.json");
 }
@@ -236,6 +247,26 @@ std::vector<TrackInfo> Store::favorites() {
 std::vector<TrackInfo> Store::history() {
     std::lock_guard<std::mutex> lock(mu_);
     return history_;
+}
+
+int64_t Store::syncOffset(const TrackInfo& t) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = offsets_.find(t.key());
+    return it == offsets_.end() ? 0 : it->second;
+}
+
+void Store::setSyncOffset(const TrackInfo& t, int64_t ms) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const std::string key = t.key();
+    if (ms == 0) {
+        offsets_.erase(key);
+    } else {
+        if (offsets_.size() >= kMaxOffsets && offsets_.find(key) == offsets_.end()) {
+            offsets_.erase(offsets_.begin());
+        }
+        offsets_[key] = ms;
+    }
+    saveLibraryLocked();
 }
 
 std::optional<TrackInfo> Store::lastTrack() {
