@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "Audio.hpp"
 #include "Lrc.hpp"
 #include "Provider.hpp"
 #include "Settings.hpp"
@@ -52,6 +53,8 @@ private:
     void clearCache();
     void onAction(std::string_view action);
     void submitSearch();
+    void nextMatch();
+    void prepareAudioLocked();
 
     // --- State changes (caller holds mu_) --------------------------------
     void setStatusLocked(std::string text, int seconds = 5);
@@ -89,6 +92,15 @@ private:
     std::string version_;
     Store store_;
     Settings s_;
+
+    // Local audio + search alternatives
+    Audio audio_;
+    bool audioReady_ = false;
+    uint64_t audioToken_ = 0;
+    std::string lastQuery_;
+    std::vector<Alt> alts_;
+    size_t altIdx_ = 0;
+    Clock::time_point lastAudioSync_{};
 
     // Current track
     bool hasTrack_ = false;

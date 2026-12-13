@@ -187,6 +187,34 @@ static void testProvider(const fs::path& root) {
               .status == FetchResult::Status::NotFound);
     auto inst = parseOnlineResponse(R"json([{"trackName":"X","artistName":"Y","instrumental":true,"duration":10}])json", "x");
     CHECK(inst.status == FetchResult::Status::Ok && inst.lyrics.instrumental);
+    CHECK(online.alts.size() >= 1 && online.alts[0].track.artist == "Daft Punk");
+
+    // Alternatives are ranked and only include entries that have lyrics.
+    auto multi = parseOnlineResponse(R"json([
+      {"trackName":"Yellow","artistName":"Cover Band","duration":200,"syncedLyrics":"[00:01.00]a","plainLyrics":"a","instrumental":false},
+      {"trackName":"Yellow","artistName":"Coldplay","duration":267,"syncedLyrics":"[00:01.00]b","plainLyrics":"b","instrumental":false},
+      {"trackName":"Yellow","artistName":"Nobody","duration":1,"syncedLyrics":null,"plainLyrics":null,"instrumental":false}
+    ])json", "coldplay yellow");
+    CHECK(multi.status == FetchResult::Status::Ok && multi.track.artist == "Coldplay");
+    CHECK(multi.alts.size() == 2 && multi.alts[0].track.artist == "Coldplay" && multi.alts[1].track.artist == "Cover Band");
+}
+
+static void testAudioLookup(const fs::path& root) {
+    const fs::path dir = root / "music";
+    fs::create_directories(dir);
+    { std::ofstream(dir / "Coldplay - Yellow.mp3") << "x"; }
+    { std::ofstream(dir / "notes.txt") << "x"; }
+    auto list = listLocalAudio({dir});
+    CHECK(list.size() == 1 && list[0].track.artist == "Coldplay" && list[0].track.title == "Yellow");
+    TrackInfo t;
+    t.artist = "Coldplay";
+    t.title = "Yellow";
+    CHECK(findAudioFile({dir}, t, "").filename() == "Coldplay - Yellow.mp3");
+    TrackInfo other;
+    other.artist = "Someone";
+    other.title = "Else";
+    CHECK(findAudioFile({dir}, other, "").empty());
+    CHECK(findAudioFile({dir}, other, "yellow coldplay").filename() == "Coldplay - Yellow.mp3");
 }
 
 int main() {
@@ -196,6 +224,7 @@ int main() {
     testLrc();
     testStore(root);
     testProvider(root);
+    testAudioLookup(root);
     fs::remove_all(root);
     std::printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;

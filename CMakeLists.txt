@@ -33,6 +33,7 @@ add_library(coldlyrics SHARED
   src/Common.cpp
   src/Lrc.cpp
   src/Net.cpp
+  src/Audio.cpp
   src/Store.cpp
   src/Provider.cpp
   src/Engine.cpp

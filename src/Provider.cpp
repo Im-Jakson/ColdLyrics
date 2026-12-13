@@ -194,13 +194,32 @@ FetchResult parseOnlineResponse(const std::string& body, const std::string& quer
     const std::set<std::string> qSet(qTokens.begin(), qTokens.end());
     int bestScore = -1;
     const json* best = nullptr;
+    std::vector<std::pair<int, const json*>> ranked;
     for (const auto& item : arr) {
         if (!item.is_object()) continue;
         const int score = scoreCandidate(item, qSet);
+        if (!jsonString(item, "syncedLyrics").empty() || !jsonString(item, "plainLyrics").empty()) {
+            ranked.emplace_back(score, &item);
+        }
         if (score > bestScore) {
             bestScore = score;
             best = &item;
         }
+    }
+    std::stable_sort(ranked.begin(), ranked.end(),
+                     [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& r : ranked) {
+        if (res.alts.size() >= 6) break;
+        Alt alt;
+        alt.track.title = jsonString(*r.second, "trackName");
+        alt.track.artist = jsonString(*r.second, "artistName");
+        if (r.second->contains("duration") && (*r.second)["duration"].is_number()) {
+            alt.track.durationMs = static_cast<int64_t>((*r.second)["duration"].get<double>() * 1000.0);
+        }
+        alt.track.instrumental = r.second->value("instrumental", false);
+        alt.synced = jsonString(*r.second, "syncedLyrics");
+        alt.plain = jsonString(*r.second, "plainLyrics");
+        if (alt.track.valid()) res.alts.push_back(std::move(alt));
     }
     if (!best) {
         res.status = FetchResult::Status::NotFound;
@@ -247,6 +266,47 @@ std::vector<TrackInfo> listLocalTracks(const std::vector<fs::path>& dirs) {
     }
     std::sort(out.begin(), out.end(), [](const TrackInfo& a, const TrackInfo& b) { return a.key() < b.key(); });
     return out;
+}
+
+namespace {
+bool isAudioExt(const std::string& e) {
+    return e == ".mp3" || e == ".m4a" || e == ".aac" || e == ".ogg" || e == ".opus" || e == ".wav" || e == ".flac";
+}
+}  // namespace
+
+std::vector<LocalAudio> listLocalAudio(const std::vector<fs::path>& dirs) {
+    std::vector<LocalAudio> out;
+    std::set<std::string> seen;
+    for (const auto& dir : dirs) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!isAudioExt(lowerExt(it->path()))) continue;
+            TrackInfo t = parseTrackName(it->path().stem().string());
+            if (!t.valid() || !seen.insert(t.key()).second) continue;
+            out.push_back({std::move(t), it->path()});
+            if (out.size() >= 200) return out;
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const LocalAudio& a, const LocalAudio& b) { return a.track.key() < b.track.key(); });
+    return out;
+}
+
+fs::path findAudioFile(const std::vector<fs::path>& dirs, const TrackInfo& track, const std::string& alsoTry) {
+    const std::string k1 = track.key();
+    const std::string k2 = normalizeKey(track.artist + " " + track.title);
+    const std::string k3 = alsoTry.empty() ? std::string() : normalizeKey(alsoTry);
+    for (const auto& dir : dirs) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!isAudioExt(lowerExt(it->path()))) continue;
+            const std::string stem = it->path().stem().string();
+            const std::string ks = normalizeKey(stem);
+            if (ks == k1 || ks == k2 || (!k3.empty() && ks == k3) || parseTrackName(stem).key() == k1) {
+                return it->path();
+            }
+        }
+    }
+    return {};
 }
 
 std::vector<TrackInfo> vanillaTracks() {

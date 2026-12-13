@@ -15,15 +15,19 @@ A lightweight lyrics overlay for Minecraft Bedrock on **LeviLauncher Android** (
 ## How to use
 
 1. Type `Artist - Title` in the **Song** box and press **Search lyrics**.
-2. Press **Play / Pause** when your song starts in your music app: the lyric clock follows it.
+2. Wrong song? Press **Wrong song? Try next match** to cycle through the other results.
+3. Press **Play / Pause**. If you put an audio file named `Artist - Title.mp3` in the mod's `resources/music` folder, it plays for real and the lyrics follow it. Otherwise only the lyric clock runs, so press Play when your own player starts.
 
 | Menu button | What it does |
 |---|---|
 | **Search lyrics** | Looks up the song in the Song box (empty = reload the current song). |
-| **Play / Pause** | Starts / pauses the lyric clock. |
-| **Previous / Next song** | Move through your library. Previous restarts the song first if it is past 3 seconds. |
+| **Wrong song? Try next match** | Switches to the next best online result. |
+| **Play / Pause** | Plays/pauses local audio (if found) and the lyric clock. |
+| **Previous / Next song** | Move through your library (favorites, history, local music). Previous restarts the song first if it is past 3 seconds. |
 | **Favorite current song** | Add or remove it from favorites. |
 | **Clear lyrics cache** | Clears the offline lyrics cache. |
+
+**Volume** (menu slider) only affects local audio.
 
 Optional on-screen shortcut buttons (Play, Prev, Next, Fav) exist but are hidden by default so they do not pile up in the middle of the screen. Show and place them in the launcher's HUD editor if you want them.
 
@@ -46,7 +50,8 @@ Lyrics come from the free [LRCLIB](https://lrclib.net) service (timed LRC when a
 
 ## Limits (what this mod does *not* do)
 
-- It does **not play audio** and cannot read what another app is playing: Android only gives that to apps with notification access. The lyric clock is driven by the **Play / Pause** buttons, so press Play when your song starts.
+- It only plays audio files **you put in `resources/music`** (mp3, m4a, ogg, wav, flac). It does not stream music and cannot read what another app is playing: Android only gives that to apps with notification access. Without a local file the lyric clock is driven by the **Play / Pause** button.
+- **3D** mode is a 2D overlay with a floating look. Text anchored inside the Minecraft world is not possible with the launcher's overlay API.
 - Vanilla Minecraft music has no lyrics; the Vanilla source only lists the track names.
 - Text uses the launcher's built-in font; some non-Latin scripts may show as boxes.
 - Network lookups use a 6 second timeout; failures show a message instead of freezing the game.

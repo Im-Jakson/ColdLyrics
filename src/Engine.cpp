@@ -63,6 +63,7 @@ void Engine::init(JavaVM* vm, std::filesystem::path configDir, std::filesystem::
                   std::filesystem::path resourceDir, std::string version) {
     std::lock_guard<std::mutex> lock(mu_);
     vm_ = vm;
+    audio_.init(vm);
     version_ = std::move(version);
     store_.init(std::move(configDir), std::move(dataDir), std::move(resourceDir));
     initialized_ = true;
@@ -142,6 +143,7 @@ void Engine::stop() {
         if (workers_ != 0) logWarn("stopping with %d lookup(s) still running", workers_);
     }
 
+    audio_.release();
     pl::modmenu::submitDrawCommands(kModuleId, {});
     unregisterUi();
     if (save) store_.saveSettings(toSave);
@@ -164,6 +166,7 @@ bool Engine::registerUi() {
         .defaultEnabled(true)
         .config("query", "Song (Artist - Title)", ConfigType::Text, "")
         .config("act_search", "Search lyrics", ConfigType::Button, "false")
+        .config("act_nextmatch", "Wrong song? Try next match", ConfigType::Button, "false")
         .config("act_play", "Play / Pause", ConfigType::Button, "false")
         .config("act_prev", "Previous song", ConfigType::Button, "false")
         .config("act_next", "Next song", ConfigType::Button, "false")
@@ -182,6 +185,7 @@ bool Engine::registerUi() {
         .config("animation_speed", "Animation Speed", ConfigType::SliderFloat, numStr(s.animSpeed), "0.5", "2.0")
         .config("font_scale", "Lyrics Size", ConfigType::SliderFloat, numStr(s.fontScale), "0.7", "1.6")
         .config("background_opacity", "Panel Opacity", ConfigType::SliderFloat, numStr(s.opacity), "0.0", "0.8")
+        .config("volume", "Volume (local audio)", ConfigType::SliderFloat, numStr(s.volume), "0.0", "1.0")
         .config("cache_enabled", "Cache Lyrics", ConfigType::Toggle, boolStr(s.cacheEnabled))
         .config("offline_mode", "Offline Mode (cache + local only)", ConfigType::Toggle, boolStr(s.offlineMode))
         .config("auto_search", "Auto Search", ConfigType::Toggle, boolStr(s.autoSearch))
@@ -254,7 +258,10 @@ void Engine::onConfigChanged(std::string_view key, std::string_view value) {
         s_.fontScale = std::clamp(static_cast<float>(parseNumber(value, s_.fontScale)), 0.7f, 1.6f);
     else if (key == "background_opacity")
         s_.opacity = std::clamp(static_cast<float>(parseNumber(value, s_.opacity)), 0.0f, 0.8f);
-    else if (key == "cache_enabled") s_.cacheEnabled = parseBool(value);
+    else if (key == "volume") {
+        s_.volume = std::clamp(static_cast<float>(parseNumber(value, s_.volume)), 0.0f, 1.0f);
+        audio_.setVolume(s_.volume);
+    } else if (key == "cache_enabled") s_.cacheEnabled = parseBool(value);
     else if (key == "offline_mode") s_.offlineMode = parseBool(value);
     else if (key == "auto_search") s_.autoSearch = parseBool(value);
     else if (key == "debug_mode") {
@@ -283,6 +290,7 @@ void Engine::onAction(std::string_view a) {
     else if (a == "fav") toggleFavorite();
     else if (a == "clear") clearCache();
     else if (a == "search") submitSearch();
+    else if (a == "nextmatch") nextMatch();
 }
 
 // ---------------------------------------------------------------------------
@@ -292,21 +300,31 @@ void Engine::onAction(std::string_view a) {
 void Engine::togglePlay() {
     std::lock_guard<std::mutex> lock(mu_);
     const auto now = Clock::now();
-    if (!hasTrack_ || (lyrics_.empty() && !lyrics_.instrumental)) {
+    if (!hasTrack_ || (lyrics_.empty() && !lyrics_.instrumental && !audioReady_)) {
         setStatusLocked(loading_ ? "Still searching..." : "No song loaded. Use Search first.", 3);
         pokeLocked();
         return;
     }
     if (playing_) {
         baseMs_ = positionLocked(now);
+        if (audioReady_) {
+            audio_.pause();
+            const int64_t p = audio_.positionMs();
+            if (p >= 0) baseMs_ = p;
+        }
         playing_ = false;
         setStatusLocked("Paused", 2);
     } else {
         const int64_t end = endMsLocked();
-        if (end > 0 && baseMs_ >= end) baseMs_ = 0;
+        if (end > 0 && baseMs_ >= end) {
+            baseMs_ = 0;
+            if (audioReady_) audio_.seek(0);
+        }
         anchor_ = now;
         playing_ = true;
-        setStatusLocked("Playing - start your song now", 3);
+        lastAudioSync_ = now;
+        if (audioReady_) audio_.play();
+        setStatusLocked(audioReady_ ? "Playing" : "Playing - start your song now", 3);
     }
     pokeLocked();
 }
@@ -316,6 +334,7 @@ void Engine::stepTrack(int direction) {
     const auto now = Clock::now();
     if (direction < 0 && hasTrack_ && positionLocked(now) > 3000) {
         setPositionLocked(0, now);  // like a normal player: Prev restarts the song first
+        if (audioReady_) audio_.seek(0);
         setStatusLocked("Restarted", 2);
         pokeLocked();
         return;
@@ -412,11 +431,70 @@ void Engine::applyTrackLocked(const TrackInfo& t, Lyrics lyrics) {
     baseMs_ = 0;
     anchor_ = Clock::now();
     lineIdx_ = -2;
+    prepareAudioLocked();
+}
+
+void Engine::prepareAudioLocked() {
+    audioReady_ = false;
+    const uint64_t token = ++audioToken_;
+    audio_.expect(token);  // also drops the previous player
+    if (!track_.valid()) return;
+    const std::filesystem::path p = findAudioFile(store_.localMusicDirs(), track_, lastQuery_);
+    if (p.empty()) return;
+    ++workers_;
+    auto job = [this, token, path = p.string()] {
+        int64_t dur = 0;
+        std::string err;
+        const bool ok = audio_.load(token, path, dur, err);
+        std::lock_guard<std::mutex> lock(mu_);
+        --workers_;
+        cv_.notify_all();
+        if (!running_ || token != audioToken_) return;
+        if (ok) {
+            audioReady_ = true;
+            if (dur > 0) track_.durationMs = dur;
+            setStatusLocked("Audio ready - press Play", 5);
+        } else if (err != "superseded") {
+            setStatusLocked("Audio: " + err, 6);
+            lastNetNote_ = "audio: " + err;
+        }
+        pokeLocked();
+    };
+    try {
+        std::thread(std::move(job)).detach();
+    } catch (const std::exception& e) {
+        --workers_;
+        logError("audio thread failed: %s", e.what());
+    }
+}
+
+void Engine::nextMatch() {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (alts_.size() < 2) {
+        setStatusLocked("No other matches for this search", 4);
+        pokeLocked();
+        return;
+    }
+    altIdx_ = (altIdx_ + 1) % alts_.size();
+    const Alt& a = alts_[altIdx_];
+    Lyrics ly = buildLyrics(a.synced, a.plain, a.track.durationMs);
+    ly.instrumental = a.track.instrumental;
+    const TrackInfo t = a.track;
+    const size_t idx = altIdx_;
+    const size_t total = alts_.size();
+    applyTrackLocked(t, std::move(ly));
+    store_.pushHistory(t);
+    setStatusLocked("Match " + std::to_string(idx + 1) + "/" + std::to_string(total) + ": " +
+                        utf8Truncate(t.display(), 50),
+                    6);
+    pokeLocked();
 }
 
 void Engine::selectEntryLocked(const TrackInfo& t) {
     ++gen_;  // a newer selection supersedes any lookup that is still running
     loading_ = false;
+    alts_.clear();
+    lastQuery_.clear();
     Lyrics empty;
     empty.instrumental = t.instrumental;
     applyTrackLocked(t, std::move(empty));
@@ -442,6 +520,7 @@ std::vector<TrackInfo> Engine::buildPlaylistLocked() {
     };
     if (s_.musicSource != 0) {  // custom: favorites, local .lrc files, history
         for (const auto& t : store_.favorites()) add(t);
+        for (const auto& a : listLocalAudio(store_.localMusicDirs())) add(a.track);
         for (const auto& t : listLocalTracks(store_.localLyricDirs())) add(t);
         for (const auto& t : store_.history()) add(t);
     }
@@ -460,6 +539,7 @@ void Engine::startFetchLocked(const std::string& query, bool fromUser) {
     if (q.empty()) return;
     const uint64_t gen = ++gen_;
     loading_ = true;
+    lastQuery_ = q;
     setStatusLocked("Searching: " + utf8Truncate(q, 50), 30);
     ++workers_;
     const Settings snapshot = s_;
@@ -547,8 +627,12 @@ void Engine::finishFetch(uint64_t gen, const std::string& query, FetchResult res
             origin_ = result.origin;
             const TrackInfo t = result.track;
             applyTrackLocked(t, std::move(result.lyrics));
+            alts_ = std::move(result.alts);
+            altIdx_ = 0;
             store_.pushHistory(t);
-            setStatusLocked("Found: " + utf8Truncate(t.display(), 50) + " (" + origin_ + "). Press Play when your song starts.", 9);
+            setStatusLocked("Found: " + utf8Truncate(t.display(), 50) + " (" + origin_ + "). " +
+                                (alts_.size() > 1 ? "Wrong song? Try next match. " : "") + "Press Play.",
+                            9);
             lastNetNote_ = origin_ + " ok";
             break;
         }

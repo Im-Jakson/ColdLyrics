@@ -20,6 +20,8 @@ struct Settings {
     bool offlineMode = false;  // cache + local files only, never touch the network
     bool autoSearch = true;    // fetch lyrics automatically when a track is selected
     bool debugMode = false;
+
+    float volume = 0.8f;       // local audio playback volume, 0 .. 1
 };
 
 }  // namespace cl

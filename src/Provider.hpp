@@ -12,6 +12,13 @@
 
 namespace cl {
 
+// One alternative match from an online search (kept so the user can cycle).
+struct Alt {
+    TrackInfo track;
+    std::string synced;
+    std::string plain;
+};
+
 struct FetchResult {
     enum class Status { Ok, NotFound, Timeout, NetError, Offline };
     Status status = Status::NotFound;
@@ -21,6 +28,7 @@ struct FetchResult {
     std::string plain;
     std::string origin;  // "cache", "local", "online"
     std::string message;
+    std::vector<Alt> alts;  // ranked online matches that have lyrics; alts[0] is the chosen one
 };
 
 // Searches *.lrc / *.txt files whose file name matches the query tokens.
@@ -40,5 +48,17 @@ TrackInfo parseTrackName(const std::string& text);
 
 // Built-in list of instrumental Minecraft tracks for the "Vanilla" music source.
 std::vector<TrackInfo> vanillaTracks();
+
+// Audio files the user dropped into the music folders ("Artist - Title.mp3", ...).
+struct LocalAudio {
+    TrackInfo track;
+    std::filesystem::path path;
+};
+std::vector<LocalAudio> listLocalAudio(const std::vector<std::filesystem::path>& dirs);
+
+// Finds the audio file for a track (matched by normalized "artist title" key).
+// `alsoTry` is an extra query (what the user typed) that may match the file name.
+std::filesystem::path findAudioFile(const std::vector<std::filesystem::path>& dirs, const TrackInfo& track,
+                                    const std::string& alsoTry);
 
 }  // namespace cl

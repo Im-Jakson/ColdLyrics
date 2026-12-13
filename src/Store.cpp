@@ -135,6 +135,7 @@ Settings Store::loadSettings() {
         s.offlineMode = getOr(j, "offlineMode", s.offlineMode);
         s.autoSearch = getOr(j, "autoSearch", s.autoSearch);
         s.debugMode = getOr(j, "debugMode", s.debugMode);
+        s.volume = std::clamp(getOr(j, "volume", s.volume), 0.0f, 1.0f);
     } catch (const std::exception& e) {
         logWarn("settings.json is invalid (%s); using defaults", e.what());
     }
@@ -148,7 +149,7 @@ void Store::saveSettings(const Settings& s) {
                  {"animSpeed", s.animSpeed},       {"fontScale", s.fontScale},
                  {"opacity", s.opacity},           {"cacheEnabled", s.cacheEnabled},
                  {"offlineMode", s.offlineMode},   {"autoSearch", s.autoSearch},
-                 {"debugMode", s.debugMode}};
+                 {"debugMode", s.debugMode}, {"volume", s.volume}};
     std::lock_guard<std::mutex> lock(mu_);
     if (!writeFileAtomic(configDir_ / "settings.json", j.dump(2))) {
         logWarn("could not write settings.json");
@@ -318,6 +319,11 @@ size_t Store::clearCache() {
 std::vector<fs::path> Store::localLyricDirs() const {
     std::lock_guard<std::mutex> lock(mu_);
     return {dataDir_ / "lyrics", resourceDir_ / "lyrics"};
+}
+
+std::vector<fs::path> Store::localMusicDirs() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return {dataDir_ / "music", resourceDir_ / "music"};
 }
 
 }  // namespace cl

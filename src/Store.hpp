@@ -57,6 +57,7 @@ public:
 
     // Directories that may contain user supplied .lrc files.
     std::vector<std::filesystem::path> localLyricDirs() const;
+    std::vector<std::filesystem::path> localMusicDirs() const;
 
 private:
     void saveLibraryLocked();

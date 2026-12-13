@@ -227,6 +227,19 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
     const float t = std::chrono::duration<float>(now - epoch_).count();
 
     // --- playback position & current line ------------------------------------
+    if (playing_ && audioReady_ && now - lastAudioSync_ > 400ms) {
+        lastAudioSync_ = now;
+        const int64_t ap = audio_.positionMs();
+        if (ap >= 0) {  // follow the real player so lyrics never drift
+            baseMs_ = ap;
+            anchor_ = now;
+        }
+        if (!audio_.playing()) {  // reached the end (or was stopped elsewhere)
+            playing_ = false;
+            if (ap >= 0) baseMs_ = ap;
+            setStatusLocked("Finished. Press Next, or Play to restart.", 4);
+        }
+    }
     int64_t end = endMsLocked();
     int64_t pos = positionLocked(now);
     if (playing_ && end > 0 && pos >= end) {
