@@ -3,7 +3,6 @@
 // the lyric fetch jobs, and the overlay renderer.
 
 #include <jni.h>
-#include <pl/Input.hpp>
 #include <pl/ModMenu.hpp>
 
 #include <chrono>
@@ -38,8 +37,6 @@ public:
     // Event entry points (called by the launcher on its own threads).
     void onConfigChanged(std::string_view key, std::string_view value);
     void onButton(std::string_view buttonId);
-    bool onKey(const pl::input::KeyEvent& ev);
-    bool onText(const std::string& text);
 
 private:
     Engine() = default;
@@ -53,9 +50,8 @@ private:
     void stepTrack(int direction);
     void toggleFavorite();
     void clearCache();
-    void beginTyping();
-    void submitTyping();
-    void cancelTyping();
+    void onAction(std::string_view action);
+    void submitSearch();
 
     // --- State changes (caller holds mu_) --------------------------------
     void setStatusLocked(std::string text, int seconds = 5);
@@ -116,9 +112,7 @@ private:
     Clock::time_point lineChangedAt_{};
 
     // Search box
-    bool typing_ = false;
-    std::string typed_;
-    Clock::time_point typingLastInput_{};
+    std::string query_;
 
     // Screen
     int screenW_ = 1920;

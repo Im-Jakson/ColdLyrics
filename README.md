@@ -8,20 +8,24 @@ A lightweight lyrics overlay for Minecraft Bedrock on **LeviLauncher Android** (
 
 1. Download `ColdLyrics-v<version>-arm64-v8a.levipack` from the **[Releases](../../releases)** page (no GitHub login needed).
 2. Import it in LeviLauncher (mods) and enable it.
-3. In game, open the Mod Menu: you get the **ColdLyrics** module and on-screen buttons.
+3. In game, open the Mod Menu → **ColdLyrics**. Everything is on that one page.
 
-> **Indonesia:** unduh file `.levipack` dari halaman Releases, impor di LeviLauncher, aktifkan, lalu buka Mod Menu di dalam game.
+> **Indonesia:** unduh file `.levipack` dari halaman Releases, impor di LeviLauncher, aktifkan, lalu buka Mod Menu → ColdLyrics.
 
 ## How to use
 
-| Button | What it does |
+1. Type `Artist - Title` in the **Song** box and press **Search lyrics**.
+2. Press **Play / Pause** when your song starts in your music app: the lyric clock follows it.
+
+| Menu button | What it does |
 |---|---|
-| **Find** | Opens the search box (soft keyboard). Type `Artist - Title`, press Enter. Press Find again to submit. Empty search reloads the current song. |
-| **Play** | Starts / pauses the lyric clock. Press it when your song starts. |
-| **Prev / Next** | Previous / next song from your library. Prev restarts the song first if it is past 3 seconds. |
-| **Fav** | Add or remove the current song from favorites. |
-| **Lyrics** | Show or hide the overlay. |
-| **Clear** | Clears the offline lyrics cache. |
+| **Search lyrics** | Looks up the song in the Song box (empty = reload the current song). |
+| **Play / Pause** | Starts / pauses the lyric clock. |
+| **Previous / Next song** | Move through your library. Previous restarts the song first if it is past 3 seconds. |
+| **Favorite current song** | Add or remove it from favorites. |
+| **Clear lyrics cache** | Clears the offline lyrics cache. |
+
+Optional on-screen shortcut buttons (Play, Prev, Next, Fav) exist but are hidden by default so they do not pile up in the middle of the screen. Show and place them in the launcher's HUD editor if you want them.
 
 Lyrics come from the free [LRCLIB](https://lrclib.net) service (timed LRC when available, otherwise plain lyrics with estimated timing), or from your own `.lrc` / `.txt` files in `resources/lyrics` (name them `Artist - Title.lrc`). Every lookup is cached on disk, so a song you searched once works offline later.
 
@@ -61,4 +65,4 @@ Host-side unit tests (parser, cache, lookup) can be run without Android; see the
 
 - **No menu or buttons:** check logcat for `ColdLyrics` / the preloader: a rejected registration is logged with the reason.
 - **Text not visible:** turn on *Debug Mode*; the overlay then prints the HUD size and state.
-- **Nothing happens on Find:** turn on *Debug Mode* and watch whether key events arrive; some keyboards do not deliver characters to the game.
+- **Nothing happens on Search:** make sure the Song box is filled, then check the status line under the lyrics (Debug Mode shows more).

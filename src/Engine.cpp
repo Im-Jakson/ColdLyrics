@@ -13,19 +13,11 @@ namespace {
 constexpr const char* kModuleId = "coldlyrics.player";
 constexpr int kNetTimeoutMs = 6000;  // connect and read timeout for lyric lookups
 
-constexpr const char* kBtnLyrics = "coldlyrics.btn.lyrics";
 constexpr const char* kBtnPlay = "coldlyrics.btn.play";
-constexpr const char* kBtnFind = "coldlyrics.btn.find";
 constexpr const char* kBtnPrev = "coldlyrics.btn.prev";
 constexpr const char* kBtnNext = "coldlyrics.btn.next";
 constexpr const char* kBtnFav = "coldlyrics.btn.fav";
-constexpr const char* kBtnClear = "coldlyrics.btn.clear";
 
-constexpr int kKeyBack = 4;
-constexpr int kKeyEnter = 66;
-constexpr int kKeyDel = 67;
-constexpr int kKeyEscape = 111;
-constexpr int kKeyNumpadEnter = 160;
 
 bool parseBool(std::string_view v) { return v == "true" || v == "1" || v == "on" || v == "yes"; }
 
@@ -121,7 +113,7 @@ bool Engine::start() {
                 setStatusLocked("Last song: " + track_.display(), 6);
             }
         } else {
-            setStatusLocked("Press Find to search for a song", 10);
+            setStatusLocked("Open the ColdLyrics menu and use Search", 10);
         }
         pokeLocked();
     }
@@ -136,7 +128,6 @@ void Engine::stop() {
         std::lock_guard<std::mutex> lock(mu_);
         if (!running_) return;
         running_ = false;
-        typing_ = false;
         ++gen_;  // drop any lookup result that is still in flight
         toSave = s_;
         save = true;
@@ -169,8 +160,15 @@ bool Engine::registerUi() {
     // folder name and rejects any module/button that declares a different one.
     // Leaving it empty makes the registration inherit the correct owner.
     pl::modmenu::ModuleBuilder mb(kModuleId, "ColdLyrics");
-    mb.description("Synced lyrics on your HUD. Use Find to search a song, Play when it starts.")
+    mb.description("Synced lyrics on your HUD. Type a song, press Search, then Play.")
         .defaultEnabled(true)
+        .config("query", "Song (Artist - Title)", ConfigType::Text, "")
+        .config("act_search", "Search lyrics", ConfigType::Button, "false")
+        .config("act_play", "Play / Pause", ConfigType::Button, "false")
+        .config("act_prev", "Previous song", ConfigType::Button, "false")
+        .config("act_next", "Next song", ConfigType::Button, "false")
+        .config("act_fav", "Favorite current song", ConfigType::Button, "false")
+        .config("act_clear", "Clear lyrics cache", ConfigType::Button, "false")
         .config("lyrics_hud", "Show Lyrics", ConfigType::Toggle, boolStr(s.lyricsHud))
         .config("show_track_info", "Show Track Info", ConfigType::Toggle, boolStr(s.showTrackInfo))
         .config("lyrics_source", "Lyrics Source", ConfigType::Radio, std::to_string(s.lyricsSource),
@@ -200,7 +198,7 @@ bool Engine::registerUi() {
             .label(label)
             .androidKeyCode(0)
             .behavior(pl::modmenu::ButtonBehavior::Click)
-            .defaultVisible(true)
+            .defaultVisible(false)
             .stylePreset(accent ? pl::modmenu::ButtonStylePreset::Accent : pl::modmenu::ButtonStylePreset::Keycap)
             .sizeScale(width, 1.0f)
             .onEvent([this](std::string_view buttonId, pl::modmenu::ButtonEvent ev, float) {
@@ -212,30 +210,19 @@ bool Engine::registerUi() {
         return ok;
     };
 
+    // Optional on-screen shortcuts. Hidden by default: the launcher stacks every
+    // visible button at the same spot until the user places it in the HUD editor.
+    // Everything is also reachable from this module's menu page.
     bool buttonsOk = true;
-    buttonsOk &= addButton(kBtnLyrics, "ColdLyrics: Lyrics on/off", "Lyrics", 1.4f, true);
-    buttonsOk &= addButton(kBtnFind, "ColdLyrics: Find song", "Find", 1.0f, false);
-    buttonsOk &= addButton(kBtnPlay, "ColdLyrics: Play / Pause", "Play", 1.0f, false);
+    buttonsOk &= addButton(kBtnPlay, "ColdLyrics: Play / Pause", "Play", 1.0f, true);
     buttonsOk &= addButton(kBtnPrev, "ColdLyrics: Previous", "Prev", 1.0f, false);
     buttonsOk &= addButton(kBtnNext, "ColdLyrics: Next", "Next", 1.0f, false);
     buttonsOk &= addButton(kBtnFav, "ColdLyrics: Favorite", "Fav", 1.0f, false);
-    buttonsOk &= addButton(kBtnClear, "ColdLyrics: Clear cache", "Clear", 1.0f, false);
-
-    // The input callback cannot be removed again, so it is registered once and
-    // simply ignores events while the search box is closed.
-    static bool keyHooked = false;
-    if (!keyHooked) {
-        keyHooked = true;
-        pl::input::registerKeyCallback([](const pl::input::KeyEvent& ev) { return Engine::get().onKey(ev); });
-        // Soft-keyboard text arrives here, not through key events.
-        pl::input::registerTextInputCallback(
-            [](const pl::input::TextInputEvent& ev) { return Engine::get().onText(ev.text); });
-    }
     return moduleOk && buttonsOk;
 }
 
 void Engine::unregisterUi() {
-    for (const char* id : {kBtnLyrics, kBtnFind, kBtnPlay, kBtnPrev, kBtnNext, kBtnFav, kBtnClear}) {
+    for (const char* id : {kBtnPlay, kBtnPrev, kBtnNext, kBtnFav}) {
         pl::modmenu::unregisterButton(id);
     }
     pl::modmenu::unregisterModule(kModuleId);
@@ -246,7 +233,15 @@ void Engine::unregisterUi() {
 // ---------------------------------------------------------------------------
 
 void Engine::onConfigChanged(std::string_view key, std::string_view value) {
+    if (key.rfind("act_", 0) == 0) {  // menu button: the launcher sends "true" on click
+        if (parseBool(value)) onAction(key.substr(4));
+        return;
+    }
     std::lock_guard<std::mutex> lock(mu_);
+    if (key == "query") {
+        query_ = utf8Truncate(std::string(value), 80);
+        return;
+    }
     if (key == "lyrics_hud") s_.lyricsHud = parseBool(value);
     else if (key == "show_track_info") s_.showTrackInfo = parseBool(value);
     else if (key == "lyrics_source") s_.lyricsSource = std::clamp(parseInt(value, s_.lyricsSource), 0, 2);
@@ -277,59 +272,17 @@ void Engine::onConfigChanged(std::string_view key, std::string_view value) {
 }
 
 void Engine::onButton(std::string_view id) {
-    if (id == kBtnLyrics) {
-        std::lock_guard<std::mutex> lock(mu_);
-        s_.lyricsHud = !s_.lyricsHud;
-        settingsDirty_ = true;
-        settingsChangedAt_ = Clock::now();
-        setStatusLocked(s_.lyricsHud ? "Lyrics on" : "Lyrics off", 2);
-        pokeLocked();
-    } else if (id == kBtnPlay) {
-        togglePlay();
-    } else if (id == kBtnFind) {
-        bool typing;
-        {
-            std::lock_guard<std::mutex> lock(mu_);
-            typing = typing_;
-        }
-        if (typing) submitTyping();
-        else beginTyping();
-    } else if (id == kBtnPrev) {
-        stepTrack(-1);
-    } else if (id == kBtnNext) {
-        stepTrack(+1);
-    } else if (id == kBtnFav) {
-        toggleFavorite();
-    } else if (id == kBtnClear) {
-        clearCache();
-    }
+    const auto dot = id.rfind('.');
+    onAction(dot == std::string_view::npos ? id : id.substr(dot + 1));
 }
 
-bool Engine::onKey(const pl::input::KeyEvent& ev) {
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        if (!running_ || !typing_) return false;
-    }
-    logDebug("key code=%d unicode=%u down=%d", ev.keyCode, ev.unicodeChar, ev.isKeyDown ? 1 : 0);
-    if (!ev.isKeyDown) return true;  // swallow key-up while the search box is open
-
-    if (ev.keyCode == kKeyEnter || ev.keyCode == kKeyNumpadEnter) {
-        submitTyping();
-        return true;
-    }
-    if (ev.keyCode == kKeyBack || ev.keyCode == kKeyEscape) {
-        cancelTyping();
-        return true;
-    }
-    std::lock_guard<std::mutex> lock(mu_);
-    if (ev.keyCode == kKeyDel) {
-        popUtf8(typed_);
-    } else if (ev.unicodeChar >= 32 && ev.unicodeChar != 127 && utf8Length(typed_) < 80) {
-        appendUtf8(typed_, ev.unicodeChar);
-    }
-    typingLastInput_ = Clock::now();
-    pokeLocked();
-    return true;
+void Engine::onAction(std::string_view a) {
+    if (a == "play") togglePlay();
+    else if (a == "prev") stepTrack(-1);
+    else if (a == "next") stepTrack(+1);
+    else if (a == "fav") toggleFavorite();
+    else if (a == "clear") clearCache();
+    else if (a == "search") submitSearch();
 }
 
 // ---------------------------------------------------------------------------
@@ -340,7 +293,7 @@ void Engine::togglePlay() {
     std::lock_guard<std::mutex> lock(mu_);
     const auto now = Clock::now();
     if (!hasTrack_ || (lyrics_.empty() && !lyrics_.instrumental)) {
-        setStatusLocked(loading_ ? "Still searching..." : "No song loaded. Press Find first.", 3);
+        setStatusLocked(loading_ ? "Still searching..." : "No song loaded. Use Search first.", 3);
         pokeLocked();
         return;
     }
@@ -369,7 +322,7 @@ void Engine::stepTrack(int direction) {
     }
     const auto list = buildPlaylistLocked();
     if (list.empty()) {
-        setStatusLocked("Library is empty. Press Find to add songs.", 4);
+        setStatusLocked("Library is empty. Search a song first.", 4);
         pokeLocked();
         return;
     }
@@ -407,57 +360,17 @@ void Engine::clearCache() {
     pokeLocked();
 }
 
-bool Engine::onText(const std::string& text) {
+void Engine::submitSearch() {
     std::lock_guard<std::mutex> lock(mu_);
-    if (!running_ || !typing_) return false;
-    for (char c : text) {
-        if (c == '\n' || c == '\r') continue;
-        if (utf8Length(typed_) >= 80) break;
-        typed_.push_back(c);
+    const std::string text = trim(query_);
+    if (!text.empty()) {
+        startFetchLocked(text, true);
+    } else if (hasTrack_ && !track_.instrumental) {
+        startFetchLocked(track_.query(), true);
+    } else {
+        setStatusLocked("Type a song in the Song box first", 4);
     }
-    typingLastInput_ = Clock::now();
     pokeLocked();
-    return true;
-}
-
-void Engine::beginTyping() {
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        typing_ = true;
-        typed_.clear();
-        typingLastInput_ = Clock::now();
-        pokeLocked();
-    }
-    pl::input::showKeyboard();
-}
-
-void Engine::submitTyping() {
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        const std::string text = trim(typed_);
-        typing_ = false;
-        typed_.clear();
-        if (!text.empty()) {
-            startFetchLocked(text, true);
-        } else if (hasTrack_ && !track_.instrumental) {
-            startFetchLocked(track_.query(), true);
-        } else {
-            setStatusLocked("Type a song name first", 3);
-        }
-        pokeLocked();
-    }
-    pl::input::hideKeyboard();
-}
-
-void Engine::cancelTyping() {
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        typing_ = false;
-        typed_.clear();
-        setStatusLocked("Search cancelled", 2);
-        pokeLocked();
-    }
-    pl::input::hideKeyboard();
 }
 
 // ---------------------------------------------------------------------------
@@ -513,7 +426,7 @@ void Engine::selectEntryLocked(const TrackInfo& t) {
     } else if (s_.autoSearch) {
         startFetchLocked(t.query(), false);
     } else {
-        setStatusLocked("Press Find to load lyrics for " + t.display(), 6);
+        setStatusLocked("Press Search to load lyrics for " + t.display(), 6);
     }
 }
 

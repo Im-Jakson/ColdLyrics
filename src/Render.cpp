@@ -205,14 +205,8 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
     wait = 250ms;
     ++frames_;
 
-    if (typing_ && now - typingLastInput_ > 90s) {
-        typing_ = false;
-        typed_.clear();
-        setStatusLocked("Search cancelled (no input)", 3);
-    }
-
     const bool showLyrics = s_.lyricsHud;
-    if (!showLyrics && !typing_ && !s_.debugMode) {
+    if (!showLyrics && !s_.debugMode) {
         wait = 500ms;
         return {};
     }
@@ -270,8 +264,8 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
         }
         const float prevY = cy - gap * 0.85f;
         const float nextY = cy + gap * 0.85f;
-        const float prevA = 0.38f;
-        const float nextA = 0.45f;
+        const float prevA = 0.55f;
+        const float nextA = 0.60f;
 
         auto textOf = [&](std::ptrdiff_t i) -> std::string {
             if (i < 0 || i >= n) return {};
@@ -296,7 +290,7 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
             cur = utf8Truncate(track_.display(), 60);
         } else {
             cur = "ColdLyrics";
-            next = "Press Find to search a song";
+            next = "Open the menu and use Search";
         }
 
         WordFx fx;
@@ -362,18 +356,6 @@ std::vector<DrawCommand> Engine::buildFrameLocked(Clock::time_point now, std::ch
             const int64_t untilNext = lyrics_.lines[static_cast<size_t>(idx + 1)].ms - pos;
             wait = std::min<std::chrono::milliseconds>(wait, std::chrono::milliseconds(std::max<int64_t>(15, untilNext)));
         }
-    }
-
-    // --- search box -----------------------------------------------------------
-    if (typing_) {
-        wait = std::min<std::chrono::milliseconds>(wait, 120ms);
-        P.rect(0.22f, 0.34f, 0.56f, 0.17f, argb(0.82f, kBlack), 14.0f);
-        P.text(0.24f, 0.352f, 0.026f, argb(1.0f, kWhite), "Search song  (Artist - Title)");
-        const bool cursor = (std::chrono::duration_cast<std::chrono::milliseconds>(now - epoch_).count() / 500) % 2 == 0;
-        std::string shown = typed_;
-        if (utf8Length(shown) > 38) shown = "..." + shown.substr(shown.size() - 36);
-        P.text(0.24f, 0.402f, 0.038f, argb(1.0f, kWhite), "> " + shown + (cursor ? "_" : ""));
-        P.text(0.24f, 0.468f, 0.020f, argb(0.7f, kWhite), "Enter = search   Find button = search   empty = reload current song");
     }
 
     // --- debug overlay --------------------------------------------------------
