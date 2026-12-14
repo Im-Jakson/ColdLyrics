@@ -93,8 +93,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ColdLyrics ${{ steps.meta.outputs.version }} beta
           body: |
-            Latest build from `main`. Download the `.levipack` below and import it in LeviLauncher.
-            Beta: please report problems with the Debug Mode screen and logcat output.
+            **Unfinished beta - development has stopped.** Open source (MIT): anyone may fork, modify or remake it.
+            Download the `.levipack` below and import it in LeviLauncher. Some features were never fully tested on a device.
+            Proyek belum selesai dan tidak dilanjutkan; open source, boleh di-remake siapa pun.
           prerelease: true
           files: ${{ env.PACK }}
         env:

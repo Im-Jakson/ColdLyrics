@@ -1,5 +1,13 @@
 # ColdLyrics
 
+> ## ⚠️ Project status: unfinished, no longer developed
+>
+> ColdLyrics (v1.3.0) is an **unfinished beta**. Development has stopped. It builds and loads in LeviLauncher, and the menu, online lyric search, library, lyric list and Sky display mode were written, but several parts were **never fully tested on a device** (local audio playback, library, lyric sync) and some things are missing (no in-world 3D text, no streaming, no automatic detection of music from other apps).
+>
+> It is **open source under the MIT license**: anyone may fork, modify, remake or reuse it, no permission needed. If you continue it, please check the *Limits* section below first.
+>
+> **Indonesia:** proyek ini belum selesai dan tidak dilanjutkan. Kode bersifat open source (MIT), siapa pun boleh fork, ubah, atau remake.
+
 **Your Music. Your Lyrics. Your Atmosphere.**
 
 A lightweight lyrics overlay for Minecraft Bedrock on **LeviLauncher Android** (native C++, `arm64-v8a`, no Java/Kotlin code, no bundled audio). Search a song, get timed lyrics on your HUD, and keep them in sync with the song you play.
